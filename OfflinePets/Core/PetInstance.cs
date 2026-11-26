@@ -24,6 +24,52 @@ internal sealed class PetInstance
     private Pose _pose=Pose.Idle;
     private Behavior _behavior=Behavior.Rest;
     private bool _drag,_ignorePlatforms,_initializing=true;
+    private (DesktopMonitor From, DesktopMonitor To)? _crossing;
+    private bool _aligned;
+    public void CancelCrossing()
+    {
+        if (_crossing == null) return;
+        _crossing=null;
+        Clamp(_world);
+        ApplyPosition();
+    }
+
+    private bool AdvanceCrossing(double now, double dt, int speed)
+    {
+        if (_crossing is not { } route) return false;
+        var a=route.From.Bounds;
+        var b=route.To.Bounds;
+        if (!DesktopWorld.SharedPassage(a,b,W,H)) { CancelCrossing(); return false; }
+        bool horizontal=a.Right==b.Left || b.Right==a.Left;
+        // Align inside the shared edge before crossing. Recompute clearance after DPI changes.
+        double targetX=X,targetY=Y;
+        if (horizontal)
+        {
+            targetY=Math.Clamp(Y,Math.Max(a.Top,b.Top),Math.Min(a.Bottom,b.Bottom)-H);
+            if (_aligned) targetX=b.Left==a.Right ? route.To.Work.Left : route.To.Work.Right-W;
+        }
+        else
+        {
+            targetX=Math.Clamp(X,Math.Max(a.Left,b.Left),Math.Min(a.Right,b.Right)-W);
+            if (_aligned) targetY=b.Top==a.Bottom ? route.To.Work.Top : route.To.Work.Bottom-H;
+        }
+        var delta=new Vector(targetX-X,targetY-Y);
+        double step=W*.85*(speed/100.0)*dt;
+        bool arrived=delta.Length<=step;
+        if (!arrived) { delta.Normalize(); delta*=step; }
+        if (Math.Abs(delta.X)>.001) _direction=Math.Sign(delta.X);
+        X+=delta.X; Y+=delta.Y;
+        if (arrived && _aligned)
+        {
+            _crossing=null;
+            Clamp(_world);
+            Perform(Supported() ? Behavior.Rest : Behavior.Fall,now);
+        }
+        else if (arrived) _aligned=true;
+        ApplyPosition();Render(now);
+        return true;
+    }
+
     private double _ignoredTop;
     private DesktopWorld.Platform? _platform;
     internal bool OnPlatform => _platform.HasValue;
@@ -43,9 +89,9 @@ internal sealed class PetInstance
         Window.Closing += KeepManagedWindowOpen;
         W=config.Size;H=config.Size*package.Aspect;
         Window.SetFrame(package.Preview);
-        Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!_drag){Clamp(world);ApplyPosition();}wake();}};
+        Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!_drag && _crossing==null){Clamp(world);ApplyPosition();}wake();}};
         Window.Clicked=()=>{if(!Config.Paused){Perform(Behavior.Wave,now:Clock.Now);wake();}};
-        Window.DragStarted=()=>{_platform=null;_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
+        Window.DragStarted=()=>{_crossing=null;_platform=null;_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
         Window.DragMoved=(x,y)=>{X=x;Y=y;ApplyPosition();};
         Window.DragEnded=velocity=>
         {
@@ -97,6 +143,7 @@ internal sealed class PetInstance
     public void Perform(Behavior b,double now)
     {
         if(_drag)return;
+        CancelCrossing();
         if (b is Behavior.Jump or Behavior.Fall) _platform=null;
         _throwing=false;_sliding=false;_behavior=b;_physicsAt=now;_poseStart=now;_vy=0;_ignorePlatforms=false;
         var r=Random.Shared;
@@ -111,6 +158,14 @@ internal sealed class PetInstance
             case Behavior.Wait: SetPose(Pose.Waiting,now);_until=now+r.Next(2500,6000);break;
             case Behavior.Review: SetPose(Pose.Review,now);_until=now+2060;break;
             case Behavior.Failed: SetPose(Pose.Failed,now);_until=now+2440;break;
+        }
+        if (b==Behavior.Roam && _world.CrossDisplayRoaming && Random.Shared.Next(3)==0)
+        {
+            var from=_world.Monitor(X+W/2,Y+H/2);
+            if (_world.Neighbor(from,W,H) is { } to)
+            {
+                _crossing=(from,to);_aligned=false;_platform=null;
+            }
         }
         if (Package.Library is { } library)
         {
@@ -141,6 +196,7 @@ internal sealed class PetInstance
     {
         if (_drag || _throwing || Config.Paused || Package.Library is not { } library) return;
         if (action != "neutral" && Array.IndexOf(IdleEmotions, action) < 0) return;
+        CancelCrossing();
         var clip = library.Pick(action);
         _behavior = action == "neutral" ? Behavior.Rest : Behavior.Play;
         StartClip(clip, now);
@@ -180,6 +236,7 @@ internal sealed class PetInstance
     {
         if(Config.Paused) return 500;
         if(_drag) return Math.Clamp(Render(now),16,500);
+        if (AdvanceCrossing(now,dt,speed)) return 16;
         if (_platform is { } previous)
             _platform=world.Follow(previous,ref X,ref Y,W,H);
         var work=world.Monitor(X+W/2,Y+H/2).Work;

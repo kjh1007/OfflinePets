@@ -13,7 +13,7 @@
   <Border Grid.Row="1" Background="White" BorderBrush="#DCE3EA" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
    <StackPanel>
     <TextBlock Text="공통 설정" FontWeight="Bold" Margin="0,0,0,10"/>
-    <WrapPanel><CheckBox x:Name="TopCheck" Content="항상 위에 표시"/><CheckBox x:Name="PlatformCheck" Content="창 위에서 놀기"/><CheckBox x:Name="GreetingCheck" Content="펫끼리 인사"/><CheckBox x:Name="LoginCheck" Content="Windows 로그인 시 자동 실행"/></WrapPanel>
+    <WrapPanel><CheckBox x:Name="TopCheck" Content="항상 위에 표시"/><CheckBox x:Name="RoamCheck" Content="모니터 간 이동"/><CheckBox x:Name="PlatformCheck" Content="창 위에서 놀기"/><CheckBox x:Name="GreetingCheck" Content="펫끼리 인사"/><CheckBox x:Name="LoginCheck" Content="Windows 로그인 시 자동 실행"/></WrapPanel>
     <DockPanel><Button DockPanel.Dock="Right" Content="공통 설정 적용" Click="ApplyGlobal" Margin="12,0,0,0"/><TextBlock Text="이동 속도" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock DockPanel.Dock="Right" Text="{Binding ElementName=SpeedSlider,Path=Value,StringFormat={}{0:0}%}" Width="52" VerticalAlignment="Center" TextAlignment="Right"/><Slider x:Name="SpeedSlider" Minimum="50" Maximum="200" TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center"/></DockPanel>
    </StackPanel>
   </Border>

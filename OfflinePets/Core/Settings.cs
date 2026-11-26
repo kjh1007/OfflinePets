@@ -18,6 +18,7 @@ public sealed class PetConfig
 
 public sealed class Settings
 {
+    public bool CrossDisplayRoaming { get; set; }
     public bool WindowPlatforms { get; set; } = true;
     public bool PetGreetings { get; set; } = true;
     public bool AlwaysOnTop { get; set; } = true;

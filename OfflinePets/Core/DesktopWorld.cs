@@ -66,6 +66,28 @@ internal sealed class DesktopWorld
         }
         return null;
     }
+    public bool CrossDisplayRoaming { get; set; }
+    internal static bool SharedPassage(PixelRect a, PixelRect b, double width, double height)
+    {
+        if (width > Math.Min(a.Width,b.Width) || height > Math.Min(a.Height,b.Height)) return false;
+        if (a.Right == b.Left || b.Right == a.Left)
+            return Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top) >= height;
+        return (a.Bottom == b.Top || b.Bottom == a.Top)
+            && Math.Min(a.Right,b.Right)-Math.Max(a.Left,b.Left) >= width;
+    }
+
+    public DesktopMonitor? Neighbor(DesktopMonitor from, double width, double height)
+    {
+        DesktopMonitor? selected = null;
+        int count = 0;
+        foreach (var candidate in _monitors)
+            if (SharedPassage(from.Bounds,candidate.Bounds,width,height) &&
+                candidate.Work.Width >= width && candidate.Work.Height >= height &&
+                Random.Shared.Next(++count)==0)
+                selected = candidate;
+        return selected;
+    }
+
     public void RefreshMonitors()
     {
         var screens=Forms.Screen.AllScreens;

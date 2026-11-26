@@ -78,6 +78,11 @@ internal static class SelfTest
         Check(world.Support(100,500,112,floor)==null,"Unsupported position");
         Check(world.Landing(100,112,1000,1100,floor)==1040,"Swept floor collision");
         Check(world.Landing(100,112,700,900,floor)==null,"Free fall without collision");
+        var left=new PixelRect(-1920,0,0,1080);
+        Check(DesktopWorld.SharedPassage(left,floor,112,112),"Negative-coordinate neighbor");
+        Check(DesktopWorld.SharedPassage(new(0,-900,1440,0),floor,112,112),"Stacked monitors");
+        Check(!DesktopWorld.SharedPassage(new(-1900,0,-10,1080),floor,112,112),"Gap blocks crossing");
+        Check(!DesktopWorld.SharedPassage(new(-1920,1000,0,2000),floor,112,112),"Narrow overlap blocks crossing");
         world.RefreshMonitors();
         var pet = new PetInstance(new PetConfig(), PetPackage.BuiltIn(), world, true, 0, 0, _=>{}, ()=>{}, ()=>{});
         try

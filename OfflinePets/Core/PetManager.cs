@@ -31,6 +31,7 @@ internal sealed class PetManager : IDisposable
     {
         Settings=settings;
         _timer=new DispatcherTimer(DispatcherPriority.Render);_timer.Tick+=OnTick;
+        _world.CrossDisplayRoaming=settings.CrossDisplayRoaming;
         _world.RefreshMonitors();_world.Scan(settings.WindowPlatforms);
         foreach(var config in settings.Pets.ToArray())
         {
@@ -110,8 +111,10 @@ internal sealed class PetManager : IDisposable
         else{_world.RefreshMonitors();_world.Scan(Settings.WindowPlatforms);foreach(var pet in _pets){if(!pet.Config.Paused)pet.Perform(Behavior.Rest,now);pet.Clamp(_world);pet.Show();}}
         Save();Wake();Changed?.Invoke();
     }
-    public void ApplyGlobal(bool top,bool platforms,bool greetings,int speed)
+    public void ApplyGlobal(bool top,bool platforms,bool greetings,int speed,bool roaming)
     {
+        Settings.CrossDisplayRoaming=_world.CrossDisplayRoaming=roaming;
+        if(!roaming) foreach(var pet in _pets) pet.CancelCrossing();
         Settings.AlwaysOnTop=top;Settings.WindowPlatforms=platforms;Settings.PetGreetings=greetings;Settings.Speed=Math.Clamp(speed,50,200);
         RefreshLayers(null,EventArgs.Empty);
         _world.Scan(platforms);Save();Wake();Changed?.Invoke();
@@ -158,7 +161,7 @@ internal sealed class PetManager : IDisposable
     private void DisplayChanged(object? sender,EventArgs args)
     {
         Application.Current?.Dispatcher.BeginInvoke(new Action(()=>
-        { if(_disposed)return;_world.RefreshMonitors();_world.Scan(Settings.WindowPlatforms);foreach(var pet in _pets){pet.Clamp(_world);pet.ApplyPosition();}Wake(); }));
+        { if(_disposed)return;_world.RefreshMonitors();_world.Scan(Settings.WindowPlatforms);foreach(var pet in _pets){pet.CancelCrossing();pet.Clamp(_world);pet.ApplyPosition();}Wake(); }));
     }
     private void RefreshLayers(object? sender,EventArgs args)
     {
