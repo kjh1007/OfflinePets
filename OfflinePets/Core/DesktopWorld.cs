@@ -41,7 +41,31 @@ internal static class Native
 internal sealed class DesktopWorld
 {
     private DesktopMonitor[] _monitors = Array.Empty<DesktopMonitor>();
-    private readonly List<PixelRect> _platforms = new();
+    internal readonly record struct Platform(IntPtr Window, PixelRect Bounds, PixelRect Edge);
+    private readonly List<Platform> _platforms = new();
+
+    public Platform? PlatformAt(double x, double bottom, double width)
+    {
+        foreach (var platform in _platforms)
+            if (Math.Abs(platform.Edge.Top - bottom) <= 5 && platform.Edge.Overlaps(x, width))
+                return platform;
+        return null;
+    }
+
+    public Platform? Follow(Platform previous, ref double x, ref double y, double width, double height)
+    {
+        foreach (var current in _platforms)
+        {
+            if (current.Window != previous.Window) continue;
+            double offset = Math.Clamp(x + width / 2 - previous.Bounds.Left, 0, current.Bounds.Width);
+            double next = current.Bounds.Left + offset - width / 2;
+            if (!current.Edge.Overlaps(next, width)) continue;
+            x = next;
+            y = current.Edge.Top - height;
+            return current;
+        }
+        return null;
+    }
     public void RefreshMonitors()
     {
         var screens=Forms.Screen.AllScreens;
@@ -110,7 +134,7 @@ internal sealed class DesktopWorld
                     }
                     if(segments.Count==0) break;
                 }
-                foreach(var s in segments) if(s.R-s.L>=24) _platforms.Add(new(s.L,rect.Top,s.R,rect.Bottom));
+                foreach(var s in segments) if(s.R-s.L>=24) _platforms.Add(new(hwnd,rect,new(s.L,rect.Top,s.R,rect.Bottom)));
             }
             above.Add(rect); return true;
         },IntPtr.Zero);
@@ -118,15 +142,16 @@ internal sealed class DesktopWorld
     public double? Support(double x,double bottom,double width,PixelRect work)
     {
         if(Math.Abs(bottom-work.Bottom)<=5) return work.Bottom;
-        foreach(var p in _platforms) if(p.Top>=work.Top && p.Top<=work.Bottom && Math.Abs(p.Top-bottom)<=5 && p.Overlaps(x,width)) return p.Top;
+        foreach(var platform in _platforms) { var p=platform.Edge; if(p.Top>=work.Top && p.Top<=work.Bottom && Math.Abs(p.Top-bottom)<=5 && p.Overlaps(x,width)) return p.Top; }
         return null;
     }
     public double? Landing(double x,double width,double oldBottom,double newBottom,PixelRect work,double? ignoredTop=null)
     {
         double? result=null;
         if(newBottom>=work.Bottom) result=work.Bottom;
-        foreach(var p in _platforms)
+        foreach(var platform in _platforms)
         {
+            var p=platform.Edge;
             if(ignoredTop.HasValue && Math.Abs(p.Top-ignoredTop.Value)<=1) continue;
             if(p.Top<=work.Top || p.Top>work.Bottom || !p.Overlaps(x,width)) continue;
             if(p.Top>=oldBottom-1 && p.Top<=newBottom && (!result.HasValue || p.Top<result.Value)) result=p.Top;

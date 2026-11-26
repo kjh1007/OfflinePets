@@ -196,9 +196,10 @@ internal sealed class PetManager : IDisposable
     {
         if(_disposed || Settings.Hidden){StopUpdates();return;}
         double now=Clock.Now,dt=Math.Clamp((now-_last)/1000,0,.08);_last=now;
-        if(Settings.WindowPlatforms && now>=_scanAt){_world.Scan(true);_scanAt=now+500;}
+        if(Settings.WindowPlatforms && now>=_scanAt){_world.Scan(true);_scanAt=now+(_pets.Any(p=>p.OnPlatform) ? 80 : 500);}
         double next=500;
         foreach(var pet in _pets)next=Math.Min(next,pet.Tick(now,dt,_world,Settings.Speed));
+        if(Settings.WindowPlatforms && _pets.Any(p=>p.OnPlatform)) next=Math.Min(next,80);
         if(Settings.PetGreetings)
         {
             for(int i=0;i<_pets.Count;i++)for(int j=i+1;j<_pets.Count;j++)

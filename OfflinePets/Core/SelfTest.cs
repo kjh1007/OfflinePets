@@ -48,6 +48,11 @@ internal static class SelfTest
                     frames++;
                     start = end;
                 }
+                if (clip.Action is "run" or "walk_heart")
+                {
+                    Check(clip.PlaybackIndex(clip.Duration * 12.0, out double delay, true) == 0
+                        && delay == clip.FrameEnds[0], id + ": sustained movement " + clip.Id);
+                }
                 if (clip.Action == "fall")
                 {
                     Check(clip.PlaybackIndex(clip.AirborneOffsetMs,out _)==10,id+": release starts on airborne pose");
@@ -95,7 +100,7 @@ internal static class SelfTest
                 Check(pet.CurrentAction == action, "Idle action: " + action);
             }
             pet.Perform(Behavior.Rest,0);
-            foreach (string reserved in new[]{"drag","fall","sorry","run","walk_heart"})
+            foreach (string reserved in new[]{"drag","fall","run","walk_heart"})
                 pet.PlayAction(reserved,0);
             Check(pet.CurrentAction=="neutral","Context-only actions excluded from idle playback");
             pet.Perform(Behavior.Roam,0);

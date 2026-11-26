@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -62,8 +62,9 @@ internal sealed class SpriteClip
         return index;
     }
 
-    public int PlaybackIndex(double elapsed, out double next)
+    public int PlaybackIndex(double elapsed, out double next, bool moving = false)
     {
+        if (moving) return IndexAt(Math.Max(0, elapsed) % Duration, out next);
         if (_airborneLoopStart is not int start) return IndexAt(elapsed, out next);
         const double rate = FallPlaybackRate;
         double t = Math.Max(0, elapsed) * rate;

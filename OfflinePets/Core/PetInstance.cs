@@ -18,13 +18,15 @@ internal sealed class PetInstance
     private int _direction=1,_lastX=int.MinValue,_lastY=int.MinValue;
     private SpriteClip? _clip;
     internal string? CurrentAction => _clip?.Action;
-    internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh" };
+    internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh", "sorry" };
     private readonly DesktopWorld _world;
     private BitmapSource[]? _clipFrames;
     private Pose _pose=Pose.Idle;
     private Behavior _behavior=Behavior.Rest;
     private bool _drag,_ignorePlatforms,_initializing=true;
     private double _ignoredTop;
+    private DesktopWorld.Platform? _platform;
+    internal bool OnPlatform => _platform.HasValue;
     private double DpiScale => W / Config.Size;
     internal static double FallDistance(ref double velocity, double dt, double dpiScale)
     {
@@ -43,7 +45,7 @@ internal sealed class PetInstance
         Window.SetFrame(package.Preview);
         Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!_drag){Clamp(world);ApplyPosition();}wake();}};
         Window.Clicked=()=>{if(!Config.Paused){Perform(Behavior.Wave,now:Clock.Now);wake();}};
-        Window.DragStarted=()=>{_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
+        Window.DragStarted=()=>{_platform=null;_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
         Window.DragMoved=(x,y)=>{X=x;Y=y;ApplyPosition();};
         Window.DragEnded=velocity=>
         {
@@ -95,6 +97,7 @@ internal sealed class PetInstance
     public void Perform(Behavior b,double now)
     {
         if(_drag)return;
+        if (b is Behavior.Jump or Behavior.Fall) _platform=null;
         _throwing=false;_sliding=false;_behavior=b;_physicsAt=now;_poseStart=now;_vy=0;_ignorePlatforms=false;
         var r=Random.Shared;
         switch(b)
@@ -177,6 +180,8 @@ internal sealed class PetInstance
     {
         if(Config.Paused) return 500;
         if(_drag) return Math.Clamp(Render(now),16,500);
+        if (_platform is { } previous)
+            _platform=world.Follow(previous,ref X,ref Y,W,H);
         var work=world.Monitor(X+W/2,Y+H/2).Work;
         X=Math.Clamp(X,work.Left,Math.Max(work.Left,work.Right-W));
         Y=Math.Max(work.Top,Y);
@@ -219,6 +224,7 @@ internal sealed class PetInstance
             if(landing.HasValue){Y=landing.Value-H;Perform(Behavior.Rest,now);}else Y=next;
         }
         else if(now>=_until) Choose(now);
+        _platform = _behavior is Behavior.Jump or Behavior.Fall ? null : world.PlatformAt(X,Y+H,W);
         ApplyPosition(); double frame=Render(now);
         return Moving?16:Math.Clamp(Math.Min(frame,_until-now),16,500);
     }
@@ -274,7 +280,7 @@ internal sealed class PetInstance
             bool walking = !_drag && _behavior == Behavior.Roam;
             bool facesRight = Package.Library!.Id == "maltese";
             Window.SetMirrored(walking && ((_direction > 0) != facesRight));
-            int i = _clip.PlaybackIndex(now - _poseStart, out double next);
+            int i = _clip.PlaybackIndex(now - _poseStart, out double next, walking);
             Window.SetFrame(_clipFrames[i]);
             return next;
         }

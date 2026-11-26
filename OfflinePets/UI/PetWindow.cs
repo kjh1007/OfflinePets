@@ -52,6 +52,8 @@ internal sealed class PetWindow : Window
     {
         bool top=alwaysOnTop && !behindFullscreen;
         if(Topmost!=top) Topmost=top;
+        if (Handle != IntPtr.Zero && IsVisible && HasTopmostStyle() != top)
+            Native.SetWindowPos(Handle, new IntPtr(top ? -1 : -2), 0, 0, 0, 0, 0x0213);
         // Demotion alone can leave the pet first among normal windows.
         if(behindFullscreen && !_behindFullscreen && Handle!=IntPtr.Zero)
             Native.SetWindowPos(Handle,new IntPtr(1),0,0,0,0,0x0001|0x0002|0x0010|0x0200);
