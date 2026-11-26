@@ -1,0 +1,78 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using OfflinePets.Core;
+
+namespace OfflinePets.UI;
+
+public partial class ManagerWindow : Window
+{
+    private readonly PetManager _manager;
+    private sealed record Row(PetInstance Pet,string Name,string Detail,BitmapSource Preview);
+    private (string Name, int Size, bool Paused) _loaded;
+    private bool _refreshing;
+    private PetInstance? Selected=>(PetList.SelectedItem as Row)?.Pet;
+    internal ManagerWindow(PetManager manager)
+    {
+        _manager=manager;InitializeComponent();_manager.Changed+=Refresh;
+        Closed+=(_,_)=>_manager.Changed-=Refresh;
+        LoginCheck.IsChecked=System.IO.File.Exists(LoginStartup.ShortcutPath);
+        TopCheck.IsChecked=manager.Settings.AlwaysOnTop;PlatformCheck.IsChecked=manager.Settings.WindowPlatforms;GreetingCheck.IsChecked=manager.Settings.PetGreetings;SpeedSlider.Value=manager.Settings.Speed;
+        Refresh();
+    }
+    private void Refresh()
+    {
+        var selected=Selected;var pack=PackagesBox.SelectedItem as string;
+        string? pendingName = NameBox.Text != _loaded.Name ? NameBox.Text : null;
+        double? pendingSize = SizeSlider.Value != _loaded.Size ? SizeSlider.Value : null;
+        bool? pendingPause = PausedCheck.IsChecked != _loaded.Paused ? PausedCheck.IsChecked : null;
+        _refreshing=true;
+        PetList.ItemsSource=_manager.Pets.Select(p=>new Row(p,p.Config.Name,p.Config.Paused?"정지 · "+p.Config.PackageId:"활동 중 · "+p.Config.PackageId,p.Package.Preview)).ToArray();
+        var rows=PetList.Items.Cast<Row>().ToArray();PetList.SelectedItem=rows.FirstOrDefault(r=>r.Pet==selected)??rows.FirstOrDefault();
+        _refreshing=false;
+        CountText.Text=$"내 펫  {_manager.Pets.Count} / {Settings.MaxPets}";
+        try{var ids=_manager.InstalledIds().ToArray();PackagesBox.ItemsSource=ids;PackagesBox.SelectedItem=ids.Contains(pack)?pack:ids.FirstOrDefault();}catch(Exception ex){System.Diagnostics.Trace.TraceWarning(ex.Message);}
+        HideButton.Content=_manager.Settings.Hidden?"모두 표시":"모두 숨기기";
+        LoadSelection();
+        if(selected!=null && selected==Selected)
+        {
+            if(pendingName!=null) NameBox.Text=pendingName;
+            if(pendingSize.HasValue) SizeSlider.Value=pendingSize.Value;
+            if(pendingPause.HasValue) PausedCheck.IsChecked=pendingPause.Value;
+        }
+    }
+    private void SelectionChanged(object sender,SelectionChangedEventArgs e){if(!_refreshing)LoadSelection();}
+    private void LoadSelection()
+    {
+        if(EditPanel==null || NameBox==null || SizeSlider==null || PausedCheck==null)return;var p=Selected;EditPanel.IsEnabled=p!=null;
+        NameBox.Text=p?.Config.Name??"";SizeSlider.Value=p?.Config.Size??112;PausedCheck.IsChecked=p?.Config.Paused??false;
+        _loaded=(NameBox.Text,(int)SizeSlider.Value,PausedCheck.IsChecked==true);
+    }
+    private void ApplyGlobal(object sender,RoutedEventArgs e)
+    {
+        _manager.ApplyGlobal(TopCheck.IsChecked==true,PlatformCheck.IsChecked==true,GreetingCheck.IsChecked==true,(int)SpeedSlider.Value);
+        PetManager.Safe(() =>
+        {
+            string path=LoginStartup.ShortcutPath;
+            try
+            {
+                LoginStartup.Apply(LoginCheck.IsChecked==true,path,System.IO.Path.Combine(AppContext.BaseDirectory,"OfflinePets.exe"));
+            }
+            finally { LoginCheck.IsChecked=System.IO.File.Exists(path); }
+        });
+    }
+    private void ApplyPet(object sender,RoutedEventArgs e){if(Selected is { } p)_manager.UpdatePet(p,NameBox.Text,(int)SizeSlider.Value,PausedCheck.IsChecked==true);LoadSelection();}
+    private void RemovePet(object sender,RoutedEventArgs e){if(Selected is { } p)_manager.Remove(p);}
+    private void AddPet(object sender,RoutedEventArgs e){if(PackagesBox.SelectedItem is string id)PetManager.Safe(()=>_manager.Add(id));}
+    private void ImportPet(object sender,RoutedEventArgs e)
+    {
+        var dialog=new OpenFileDialog{Title="로컬 OpenPets pet.json 선택",Filter="Pet manifest (pet.json)|pet.json",CheckFileExists=true,Multiselect=false};
+        if(dialog.ShowDialog(this)==true)PetManager.Safe(()=>_manager.Import(dialog.FileName));
+    }
+    private void ToggleHide(object sender,RoutedEventArgs e)=>_manager.SetHidden(!_manager.Settings.Hidden);
+    private void PauseAll(object sender,RoutedEventArgs e)=>_manager.PauseAll(true);
+    private void ResumeAll(object sender,RoutedEventArgs e)=>_manager.PauseAll(false);
+}

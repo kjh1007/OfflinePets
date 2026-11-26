@@ -1,0 +1,6 @@
+{
+  "id": "retriever",
+  "displayName": "Retriever",
+  "description": "A cheerful retriever desktop pet.",
+  "spritesheetPath": "spritesheet.webp"
+}

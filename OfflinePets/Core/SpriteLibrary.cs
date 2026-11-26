@@ -1,0 +1,124 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media.Imaging;
+
+namespace OfflinePets.Core;
+
+internal sealed class SpriteClip
+{
+    public string Id { get; }
+    public string Action { get; }
+    public int[] FrameEnds { get; }
+    private const double FallPlaybackRate = 2;
+    private readonly int? _airborneLoopStart;
+    internal double AirborneOffsetMs => (_airborneLoopStart ?? 0) / FallPlaybackRate;
+    public int Duration => FrameEnds[^1];
+    public int LoopCount { get; }
+    private readonly string _path;
+    private readonly int _width, _height, _columns;
+    private WeakReference<BitmapSource[]>? _cached;
+
+    public SpriteClip(JsonElement entry, string folder, int width, int height, int columns)
+    {
+        Id = entry.GetProperty("id").GetString()!;
+        Action = entry.GetProperty("action").GetString()!;
+        if (!PetPackage.ValidId(Id) || entry.GetProperty("sheet").GetString() != Id + ".png")
+            throw new InvalidDataException("잘못된 시트 이름");
+        _path = Path.Combine(folder, Id + ".png");
+        (_width, _height, _columns) = (width, height, columns);
+        int total = 0;
+        FrameEnds = entry.GetProperty("durationsMs").EnumerateArray().Select(v =>
+        {
+            int duration = v.GetInt32();
+            if (duration <= 0) throw new InvalidDataException("잘못된 프레임 시간");
+            return total = checked(total + duration);
+        }).ToArray();
+        if (FrameEnds.Length == 0 || FrameEnds.Length != entry.GetProperty("frameCount").GetInt32())
+            throw new InvalidDataException("프레임 개수 불일치");
+        if (entry.TryGetProperty("airborneLoopStart", out var loop))
+        {
+            int start = loop.GetInt32();
+            if (start < 0 || start >= FrameEnds.Length) throw new InvalidDataException("잘못된 낙하 반복 구간");
+            _airborneLoopStart = start == 0 ? 0 : FrameEnds[start - 1];
+        }
+        LoopCount = entry.GetProperty("loopCount").GetInt32();
+    }
+
+    public int IndexAt(double elapsed, out double next)
+    {
+        if (LoopCount > 0 && elapsed >= (double)Duration * LoopCount)
+        {
+            next = double.PositiveInfinity;
+            return FrameEnds.Length - 1;
+        }
+        double t = Math.Max(0, elapsed) % Duration;
+        int index = Array.BinarySearch(FrameEnds, (int)t);
+        index = index >= 0 ? index + 1 : ~index;
+        next = FrameEnds[index] - t;
+        return index;
+    }
+
+    public int PlaybackIndex(double elapsed, out double next)
+    {
+        if (_airborneLoopStart is not int start) return IndexAt(elapsed, out next);
+        const double rate = FallPlaybackRate;
+        double t = Math.Max(0, elapsed) * rate;
+        if (t >= Duration) t = start + (t - Duration) % (Duration - start);
+        int frame = IndexAt(t, out next);
+        next /= rate;
+        return frame;
+    }
+
+    public BitmapSource[] Frames()
+    {
+        if (_cached != null && _cached.TryGetTarget(out var frames)) return frames;
+        using var stream = File.OpenRead(_path);
+        var sheet = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+        if (sheet.PixelWidth != _width * _columns || sheet.PixelHeight != _height * ((FrameEnds.Length + _columns - 1) / _columns))
+            throw new InvalidDataException("시트 크기 불일치: " + Id);
+        sheet.Freeze();
+        frames = new BitmapSource[FrameEnds.Length];
+        for (int i = 0; i < frames.Length; ++i)
+        {
+            var frame = new CroppedBitmap(sheet, new Int32Rect(i % _columns * _width, i / _columns * _height, _width, _height));
+            frame.Freeze();
+            frames[i] = frame;
+        }
+        _cached = new(frames);
+        return frames;
+    }
+}
+
+internal sealed class SpriteLibrary
+{
+    public string Name { get; }
+    public string Id { get; }
+    public double Aspect { get; }
+    public ILookup<string, SpriteClip> Actions { get; }
+
+    public SpriteLibrary(string id)
+    {
+        string folder = Path.Combine(AppContext.BaseDirectory, "Assets", "Clips", id);
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "animations.json")));
+        var manifest = doc.RootElement;
+        if (manifest.GetProperty("formatVersion").GetInt32() != 1 || manifest.GetProperty("order").GetString() != "row-major" ||
+            manifest.GetProperty("id").GetString() != id) throw new InvalidDataException("잘못된 애니메이션 목록");
+        Id = id;
+        Name = manifest.GetProperty("displayName").GetString()!;
+        int width = manifest.GetProperty("frameWidth").GetInt32(), height = manifest.GetProperty("frameHeight").GetInt32();
+        int columns = manifest.GetProperty("columns").GetInt32();
+        Aspect = (double)height / width;
+        Actions = manifest.GetProperty("animations").EnumerateArray()
+            .Select(e => new SpriteClip(e, folder, width, height, columns)).ToLookup(c => c.Action);
+    }
+
+    public SpriteClip Pick(params string[] actions)
+    {
+        var group = Actions[actions[Random.Shared.Next(actions.Length)]];
+        return group.ElementAt(Random.Shared.Next(group.Count()));
+    }
+}

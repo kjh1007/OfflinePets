@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace OfflinePets.Core;
+
+internal static class SelfTest
+{
+    public static string Run()
+    {
+        var results=new List<string>();
+        void Check(bool condition,string name){if(!condition)throw new InvalidOperationException("FAIL: "+name);results.Add("PASS: "+name);}
+        var pack=PetPackage.LegacySample();
+        Check(pack.Id=="retriever" && pack.Version==1,"Embedded manifest / WebP header / PNG decode");
+        int count=0;
+        foreach(Pose pose in Enum.GetValues<Pose>())
+        {
+            var spec=PetPackage.Spec(pose);
+            for(int i=0;i<spec.Frames;i++)
+            {
+                var bmp=pack.Frame(pose,i);
+                if(bmp.PixelWidth!=192 || bmp.PixelHeight!=208 || !bmp.IsFrozen)throw new InvalidOperationException("Invalid frame: "+pose+"/"+i);
+                var converted=new FormatConvertedBitmap(bmp,PixelFormats.Bgra32,null,0);
+                var pixels=new byte[192*208*4];converted.CopyPixels(pixels,192*4,0);
+                bool visible=false;for(int j=3;j<pixels.Length;j+=4)if(pixels[j]!=0){visible=true;break;}
+                if(!visible)throw new InvalidOperationException("Empty frame: "+pose+"/"+i);
+                count++;
+            }
+        }
+        Check(count==57,"All 57 sprite frames are nonempty, frozen and correctly cropped");
+        Check(PetPackage.ValidId("retriever") && !PetPackage.ValidId("../bad") && !PetPackage.ValidId("bad\n") && !PetPackage.ValidId("builtin"),"Package ID validation");
+        foreach (var (id, expectedClips, expectedFrames) in new[]{("maltese",35,591),("retriever",33,537)})
+        {
+            var full = PetPackage.BuiltIn(id);
+            int clips = 0, frames = 0;
+            foreach (var group in full.Library!.Actions)
+            foreach (var clip in group)
+            {
+                clips++;
+                var sheetFrames = clip.Frames();
+                int start = 0;
+                foreach (var end in clip.FrameEnds)
+                {
+                    int i = clip.IndexAt(start, out double next);
+                    if (next != end-start || sheetFrames[i].PixelWidth != 360 || sheetFrames[i].PixelHeight != 360 ||
+                        clip.IndexAt(end-.5, out _) != i) throw new InvalidOperationException("Timing/crop: "+clip.Id);
+                    frames++;
+                    start = end;
+                }
+                if (clip.Action == "fall")
+                {
+                    Check(clip.PlaybackIndex(clip.AirborneOffsetMs,out _)==10,id+": release starts on airborne pose");
+                    double elapsed = 0;
+                    for (int i=0; i<sheetFrames.Length+30; ++i)
+                    {
+                        int expected = i<20 ? i : 10+(i-20)%10;
+                        int actual = clip.PlaybackIndex(elapsed, out double wait);
+                        int previous = expected==0 ? 0 : clip.FrameEnds[expected-1];
+                        if (actual!=expected || wait!=(clip.FrameEnds[expected]-previous)/2.0)
+                            throw new InvalidOperationException("Fall loop: "+id);
+                        elapsed += wait;
+                    }
+                    Check(true,id+": double speed intro, sustained airborne loop");
+                }
+                if (clip.IndexAt(clip.Duration, out _) != 0) throw new InvalidOperationException("Loop: "+clip.Id);
+            }
+            Check(full.Library.Actions.Count==15 && clips==expectedClips && frames==expectedFrames,
+                $"{id}: {clips} clips, {frames} native frames and playback boundaries");
+        }
+        var world=new DesktopWorld();var floor=new PixelRect(0,0,1920,1040);
+        Check(world.Support(100,1040,112,floor)==1040,"Floor support");
+        Check(world.Support(100,500,112,floor)==null,"Unsupported position");
+        Check(world.Landing(100,112,1000,1100,floor)==1040,"Swept floor collision");
+        Check(world.Landing(100,112,700,900,floor)==null,"Free fall without collision");
+        world.RefreshMonitors();
+        var pet = new PetInstance(new PetConfig(), PetPackage.BuiltIn(), world, true, 0, 0, _=>{}, ()=>{}, ()=>{});
+        try
+        {
+            pet.Show();
+            pet.Window.Close();
+            Check(!pet.Window.IsClosed && pet.Window.IsVisible,"External close leaves managed pet usable");
+            pet.Hide();pet.Show();
+            Check(pet.Window.IsVisible,"Managed pet can be shown again after shell close request");
+            pet.Perform(Behavior.Wave,0);
+            Check(pet.CurrentAction=="hi","Greeting command starts hi");
+            double duration=pet.Package.Library!.Pick("hi").Duration;
+            pet.Tick(duration-1,.016,world,100);
+            Check(pet.CurrentAction=="hi","Greeting plays through last frame");
+            pet.Tick(duration,.001,world,100);
+            Check(pet.CurrentAction=="neutral","Completed greeting returns to neutral");
+            foreach (string action in PetInstance.IdleEmotions)
+            {
+                pet.PlayAction(action,0);
+                Check(pet.CurrentAction == action, "Idle action: " + action);
+            }
+            pet.Perform(Behavior.Rest,0);
+            foreach (string reserved in new[]{"drag","fall","sorry","run","walk_heart"})
+                pet.PlayAction(reserved,0);
+            Check(pet.CurrentAction=="neutral","Context-only actions excluded from idle playback");
+            pet.Perform(Behavior.Roam,0);
+            Check(pet.CurrentAction is "run" or "walk_heart","Locomotion selects a movement clip");
+            pet.Window.DragStarted!.Invoke();
+            Check(pet.CurrentAction=="drag","Drag gesture starts drag animation");
+            pet.Window.DragEnded!.Invoke(default);
+            Check(pet.CurrentAction=="neutral","Grounded release returns to neutral");
+            pet.Window.DragStarted.Invoke();
+            pet.Window.DragMoved!.Invoke((int)pet.X,(int)pet.Y-80);
+            pet.Window.DragEnded.Invoke(default);
+            Check(pet.CurrentAction=="fall","Airborne release starts fall animation");
+            var area=world.Monitor(pet.X+pet.W/2,pet.Y+pet.H/2).Work;
+            pet.Y=area.Top;
+            pet.ApplyPosition();
+            pet.Perform(Behavior.Fall,0);
+            Native.GetWindowRect(pet.Window.Handle,out var origin);
+            int previousY=origin.Top, previousStep=0;
+            var steps=new List<int>();
+            for(int tick=1;tick<=4;tick++)
+            {
+                pet.Tick(tick*100,.08,world,100);
+                if(!Native.GetWindowRect(pet.Window.Handle,out var rect)) throw new InvalidOperationException("No pet HWND");
+                int step=rect.Top-previousY;
+                if(step<=previousStep || Math.Abs(rect.Top-origin.Top-750*(pet.W/pet.Config.Size)*Math.Pow(tick*.1,2))>1)
+                    throw new InvalidOperationException("Unexpected window trajectory: "+step);
+                previousY=rect.Top;previousStep=step;steps.Add(step);
+            }
+            Check(true,"Native window travel per simulated 100 ms (px): "+string.Join(", ",steps));
+            var samples=new DragVelocity();
+            samples.Begin(0,new System.Windows.Point(0,0));
+            samples.Sample(40,new System.Windows.Point(40,-20));
+            var launch=samples.Release(45,1);
+            Check(launch.X==1000 && launch.Y==-500 && samples.Release(130,1).Length==0,"Flick velocity and stale release");
+            samples.Begin(0,new System.Windows.Point(0,0));
+            samples.Sample(50,new System.Windows.Point(5,0));
+            Check(samples.Release(50,1).Length==0,"Slow drag is a plain drop");
+            pet.Window.DragStarted.Invoke();
+            pet.Window.DragMoved.Invoke(area.Left+area.Width/2,(int)(area.Bottom-pet.H-70));
+            pet.Window.DragEnded.Invoke(launch);
+            Check(pet.CurrentAction=="fall","Upward release skips neutral");
+            double released=Clock.Now, startX=pet.X, lastY=pet.Y;
+            double direction=0;int bounces=0;bool sideways=false;
+            for(int i=1;i<=500 && pet.Moving;i++)
+            {
+                pet.Tick(released+i*8,.008,world,100);
+                if(pet.Moving && pet.CurrentAction!="fall") throw new InvalidOperationException("Pose changed before throw settled");
+                sideways|=Math.Abs(pet.X-startX)>5;
+                double dy=pet.Y-lastY;
+                if(dy<0 && direction>0)bounces++;
+                if(dy!=0)direction=dy;
+                lastY=pet.Y;
+            }
+            Check(pet.CurrentAction=="neutral","Neutral resumes after throw settles");
+            Check(sideways && bounces>=1 && !pet.Moving && Math.Abs(pet.Y+pet.H-area.Bottom)<1,"Drag release travels sideways, rebounds and settles");
+            pet.Perform(Behavior.Jump,0);
+            Check(pet.CurrentAction!="fall","Ascending jump excludes fall animation");
+            bool descended=false;
+            for (int i=1;i<=180;i++)
+            {
+                pet.Tick(i*16,.016,world,100);
+                if(pet.CurrentAction=="fall") descended=true;
+                if(descended && pet.CurrentAction=="neutral") break;
+            }
+            Check(descended && pet.CurrentAction=="neutral","Descent uses fall until landing");
+        }
+        finally {pet.Dispose();}
+        Check(pet.Window.IsClosed,"Managed removal closes pet window");
+        double velocity = 0;
+        double first = PetInstance.FallDistance(ref velocity, .1, 1);
+        double second = PetInstance.FallDistance(ref velocity, .1, 1);
+        Check(second > first, "Free fall accelerates");
+        double singleVelocity = 0;
+        double combined = PetInstance.FallDistance(ref singleVelocity, .2, 1);
+        Check(Math.Abs(first + second - combined) < .0001, "Fall distance independent of frame interval");
+        var window = new UI.PetWindow(80, true);
+        try
+        {
+            bool ExcludedFromSwitcher() => (Native.GetWindowLong(window.Handle,Native.ExtendedStyle) &
+                (Native.ToolWindow | Native.AppWindow)) == Native.ToolWindow;
+            window.Show();
+            Check(ExcludedFromSwitcher(),"Pet has Alt+Tab exclusion style on first show");
+            window.Hide();
+            window.Show();
+            Check(ExcludedFromSwitcher(),"Pet retains Alt+Tab exclusion after hide/show");
+            Native.SetWindowPos(window.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x13);
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Check((Native.GetWindowLong(window.Handle, -20) & 8) != 0, "Visible pet recovers native topmost style");
+            var screen=world.Monitor(0,0).Bounds;
+            var game = new System.Windows.Window {WindowStyle=System.Windows.WindowStyle.None,
+                ResizeMode=System.Windows.ResizeMode.NoResize, ShowActivated=false, ShowInTaskbar=false};
+            try
+            {
+                game.Show();
+                var hwnd=new System.Windows.Interop.WindowInteropHelper(game).Handle;
+                Native.SetWindowPos(hwnd,IntPtr.Zero,screen.Left,screen.Top,screen.Width,screen.Height,0x0010);
+                var client=DesktopWorld.FullscreenClient(hwnd);
+                Check(DesktopWorld.CoversMonitor(client,screen),"Borderless full-monitor client detected");
+                Check(!DesktopWorld.CoversMonitor(client,new PixelRect(screen.Right,screen.Top,screen.Right+screen.Width,screen.Bottom)),"Second monitor unaffected");
+                window.UpdateLayer(true,DesktopWorld.CoversMonitor(client,screen));
+                Check(window.IsVisible && (Native.GetWindowLong(window.Handle,-20)&8)==0,"Fullscreen demotes pet without hiding");
+                Native.SetWindowPos(hwnd,IntPtr.Zero,screen.Left,screen.Top,screen.Width/2,screen.Height/2,0x0010);
+                client=DesktopWorld.FullscreenClient(hwnd);
+                Check(!DesktopWorld.CoversMonitor(client,screen),"Windowed client does not suppress pet");
+                window.UpdateLayer(true,DesktopWorld.CoversMonitor(client,screen));
+                Check((Native.GetWindowLong(window.Handle,-20)&8)!=0,"Returning to ordinary client restores native topmost");
+                Check(ExcludedFromSwitcher(),"Pet retains Alt+Tab exclusion after fullscreen transition");
+                window.UpdateLayer(false,false);
+                Check(!window.Topmost,"Foreground change respects disabled preference");
+            }
+            finally {game.Close();}
+            window.Topmost = false;
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Check((Native.GetWindowLong(window.Handle, -20) & 8) == 0, "Always-on-top opt-out is respected");
+        }
+        finally { window.Close(); }
+        return string.Join(Environment.NewLine,results);
+    }
+}
