@@ -52,22 +52,66 @@ internal sealed class DesktopWorld
         return null;
     }
 
-    public Platform? Follow(Platform previous, ref double x, ref double y, double width, double height)
-        => Follow(_platforms,previous,ref x,ref y,width,height);
-
-    internal static Platform? Follow(List<Platform> platforms, Platform previous, ref double x, ref double y, double width, double height)
+    // Poll only the supporting window between the regular desktop scans. Re-enumerate
+    // on a geometry change so occluded and resized portions of its edge stay correct.
+    public void RefreshContact(IntPtr handle)
     {
-        foreach (var current in platforms)
+        if (handle==IntPtr.Zero) return;
+        foreach (var platform in _platforms)
         {
-            if (current.Window != previous.Window) continue;
-            double offset = Math.Clamp(x + width / 2 - previous.Bounds.Left, 0, current.Bounds.Width);
-            double next = current.Bounds.Left + offset - width / 2;
-            if (!current.Edge.Overlaps(next, width)) continue;
-            x = next;
-            y = current.Edge.Top - height;
-            return current;
+            if (platform.Window!=handle) continue;
+            if (!Native.IsWindowVisible(handle) || Native.IsIconic(handle) ||
+                (Native.DwmRect(handle,9,out var rect,16)!=0 && !Native.GetWindowRect(handle,out rect)) ||
+                rect.Value!=platform.Bounds)
+                Scan(true);
+            return;
         }
+    }
+
+    public Platform? Contact(Platform previous,double x,double bottom,double width,double scale,double dt)
+    {
+        foreach (var current in _platforms)
+            if (current.Window==previous.Window && KeepsContact(current.Edge,x,bottom,width,scale,dt))
+                return current;
         return null;
+    }
+
+    internal static bool KeepsContact(PixelRect edge,double x,double bottom,double width,double scale,double dt)
+        => edge.Overlaps(x,width) && edge.Top-bottom <= Math.Max(1,90*scale*dt);
+
+    public PixelRect ThrowArea(double x,double y,double width,double height)
+    {
+        var current=Monitor(x+width/2,y+height/2);
+        return CrossDisplayRoaming ? ThrowArea(current,_monitors,x,y,width,height) : current.Work;
+    }
+
+    internal static PixelRect ThrowArea(DesktopMonitor current,DesktopMonitor[] screens,double x,double y,double w,double h)
+    {
+        var a=current.Bounds;
+        var limits=current.Work;
+        int left=limits.Left,right=limits.Right,top=limits.Top,bottom=limits.Bottom;
+        foreach (var screen in screens)
+        {
+            var b=screen.Bounds;
+            if (!SharedPassage(a,b,w,h)) continue;
+            if (a.Right==b.Left || b.Right==a.Left)
+            {
+                int lo=Math.Max(current.Work.Top,screen.Work.Top), hi=Math.Min(current.Work.Bottom,screen.Work.Bottom);
+                if (y<lo || y+h>hi) continue;
+                if (a.Right==b.Left) right=screen.Work.Right; else left=screen.Work.Left;
+                if ((x<a.Left && b.Right==a.Left) || (x+w>a.Right && b.Left==a.Right))
+                { top=Math.Max(top,lo);bottom=Math.Min(bottom,hi); }
+            }
+            else
+            {
+                int lo=Math.Max(current.Work.Left,screen.Work.Left), hi=Math.Min(current.Work.Right,screen.Work.Right);
+                if (x<lo || x+w>hi) continue;
+                if (a.Bottom==b.Top) bottom=screen.Work.Bottom; else top=screen.Work.Top;
+                if ((y<a.Top && b.Bottom==a.Top) || (y+h>a.Bottom && b.Top==a.Bottom))
+                { left=Math.Max(left,lo);right=Math.Min(right,hi); }
+            }
+        }
+        return new(left,top,right,bottom);
     }
     public bool CrossDisplayRoaming { get; set; }
     internal static bool SharedPassage(PixelRect a, PixelRect b, double width, double height)

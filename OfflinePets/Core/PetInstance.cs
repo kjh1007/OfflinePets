@@ -73,6 +73,7 @@ internal sealed class PetInstance
     private double _ignoredTop;
     private DesktopWorld.Platform? _platform;
     internal bool OnPlatform => _platform.HasValue;
+    internal IntPtr ContactWindow { get; private set; }
     private double DpiScale => W / Config.Size;
     internal static double FallDistance(ref double velocity, double dt, double dpiScale)
     {
@@ -89,9 +90,9 @@ internal sealed class PetInstance
         Window.Closing += KeepManagedWindowOpen;
         W=config.Size;H=config.Size*package.Aspect;
         Window.SetFrame(package.Preview);
-        Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!_drag && _crossing==null){Clamp(world);ApplyPosition();}wake();}};
+        Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!_drag && !_throwing && _crossing==null){Clamp(world);ApplyPosition();}wake();}};
         Window.Clicked=()=>{if(!Config.Paused){Perform(Behavior.Wave,now:Clock.Now);wake();}};
-        Window.DragStarted=()=>{_crossing=null;_platform=null;_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
+        Window.DragStarted=()=>{_crossing=null;_platform=null;ContactWindow=IntPtr.Zero;_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
         Window.DragMoved=(x,y)=>{X=x;Y=y;ApplyPosition();};
         Window.DragEnded=velocity=>
         {
@@ -159,7 +160,8 @@ internal sealed class PetInstance
             case Behavior.Review: SetPose(Pose.Review,now);_until=now+2060;break;
             case Behavior.Failed: SetPose(Pose.Failed,now);_until=now+2440;break;
         }
-        if (b==Behavior.Roam && _world.CrossDisplayRoaming && Random.Shared.Next(3)==0)
+        if (b==Behavior.Roam && _world.CrossDisplayRoaming && !OnPlatform &&
+            Math.Abs(Y+H-_world.Monitor(X+W/2,Y+H/2).Work.Bottom)<=1 && Random.Shared.Next(3)==0)
         {
             var from=_world.Monitor(X+W/2,Y+H/2);
             if (_world.Neighbor(from,W,H) is { } to)
@@ -238,10 +240,12 @@ internal sealed class PetInstance
         if(_drag) return Math.Clamp(Render(now),16,500);
         if (AdvanceCrossing(now,dt,speed)) return 16;
         if (_platform is { } previous)
-            _platform=world.Follow(previous,ref X,ref Y,W,H);
+        {
+            _platform=world.Contact(previous,X,Y+H,W,DpiScale,dt);
+            if (_platform is { } support) Y=support.Edge.Top-H;
+            else Fall(now);
+        }
         var work=world.Monitor(X+W/2,Y+H/2).Work;
-        X=Math.Clamp(X,work.Left,Math.Max(work.Left,work.Right-W));
-        Y=Math.Max(work.Top,Y);
         if (_throwing)
         {
             double elapsed = Math.Clamp((now-_physicsAt)/1000,0,.05);
@@ -249,13 +253,15 @@ internal sealed class PetInstance
             while (_throwing && elapsed > 0)
             {
                 double step=Math.Min(elapsed,1.0/120);
-                StepThrow(now,step,work);
+                StepThrow(now,step);
                 elapsed-=step;
             }
             ApplyPosition();
             Render(now);
             return 16;
         }
+        X=Math.Clamp(X,work.Left,Math.Max(work.Left,work.Right-W));
+        Y=Math.Max(work.Top,Y);
         if(_behavior is not (Behavior.Jump or Behavior.Fall))
         {
             var support=world.Support(X,Y+H,W,work);
@@ -282,12 +288,15 @@ internal sealed class PetInstance
         }
         else if(now>=_until) Choose(now);
         _platform = _behavior is Behavior.Jump or Behavior.Fall ? null : world.PlatformAt(X,Y+H,W);
+        if (_platform.HasValue) ContactWindow=_platform.Value.Window;
+        else if (_behavior!=Behavior.Fall) ContactWindow=IntPtr.Zero;
         ApplyPosition(); double frame=Render(now);
         return Moving?16:Math.Clamp(Math.Min(frame,_until-now),16,500);
     }
     // OpenPets launch and rebound coefficients, integrated against OfflinePets' window platforms.
-    private void StepThrow(double now, double dt, PixelRect work)
+    private void StepThrow(double now, double dt)
     {
+        var work=_world.ThrowArea(X,Y,W,H);
         double scale=DpiScale;
         double drag=Math.Pow(.8,dt);
         _throwVx*=drag;
@@ -300,6 +309,7 @@ internal sealed class PetInstance
             _throwVx*=-.75;
         }
         X=Math.Clamp(x,work.Left,right);
+        work=_world.ThrowArea(X,Y,W,H);
         if(_sliding && _world.Support(X,Y+H,W,work) is double surface)
         {
             Y=surface-H;

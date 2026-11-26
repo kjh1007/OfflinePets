@@ -7,6 +7,26 @@ namespace OfflinePets.Core;
 
 internal static class SelfTest
 {
+    internal static void MovingSurfaceTests(Action<bool,string> check)
+    {
+        var edge=new PixelRect(150,300,450,600);
+        check(DesktopWorld.KeepsContact(edge,180,310,100,1,.016),"Rising window pushes pet vertically");
+        check(DesktopWorld.KeepsContact(edge,180,299,100,1,.016),"Slow descent retains contact");
+        check(!DesktopWorld.KeepsContact(edge,180,294,100,1,.016),"Fast retreat starts free fall");
+        check(!DesktopWorld.KeepsContact(edge,425,300,100,1,.016),"Walking off exposed edge releases pet");
+        check(!DesktopWorld.KeepsContact(edge,-100,300,100,1,.016),"Horizontal window motion leaves pet behind");
+        var screen=new DesktopMonitor(new(0,0,800,600),new(0,0,800,560));
+        var left=new DesktopMonitor(new(-800,100,0,700),new(-800,100,0,660));
+        var lower=new DesktopMonitor(new(0,600,800,1200),new(0,600,800,1160));
+        var screens=new[]{screen,left,lower};
+        check(DesktopWorld.ThrowArea(screen,screens,5,200,80,80).Left==-800,"Throw into left display");
+        check(DesktopWorld.ThrowArea(left,screens,-85,200,80,80).Right==800,"Throw back to right display");
+        check(DesktopWorld.ThrowArea(screen,screens,5,10,80,80).Left==0,"Unshared edge rebounds");
+        check(DesktopWorld.ThrowArea(screen,screens,-20,105,80,80).Top==100,"Straddling pet stays above shared corner");
+        check(DesktopWorld.ThrowArea(screen,screens,100,480,80,80).Bottom==1160,"Downward throw passes taskbar seam");
+        check(DesktopWorld.ThrowArea(lower,screens,100,605,80,80).Top==0,"Upward throw passes seam");
+    }
+
     public static string Run()
     {
         var results=new List<string>();
@@ -82,14 +102,7 @@ internal static class SelfTest
         Check(world.Support(100,500,112,floor)==null,"Unsupported position");
         Check(world.Landing(100,112,1000,1100,floor)==1040,"Swept floor collision");
         Check(world.Landing(100,112,700,900,floor)==null,"Free fall without collision");
-        var oldWindow=new DesktopWorld.Platform(new IntPtr(27),new(100,400,600,700),new(100,400,600,700));
-        var moved=new DesktopWorld.Platform(oldWindow.Window,new(230,290,600,650),new(230,290,600,650));
-        var platforms=new List<DesktopWorld.Platform>{moved};
-        double px=160,py=300;
-        Check(DesktopWorld.Follow(platforms,oldWindow,ref px,ref py,100,100)==moved && px==290 && py==190,
-            "Follow platform up and across while resizing");
-        platforms.Clear();
-        Check(DesktopWorld.Follow(platforms,moved,ref px,ref py,100,100)==null,"Removed platform releases pet");
+        MovingSurfaceTests(Check);
         var left=new PixelRect(-1920,0,0,1080);
         Check(DesktopWorld.SharedPassage(left,floor,112,112),"Negative-coordinate neighbor");
         Check(DesktopWorld.SharedPassage(new(0,-900,1440,0),floor,112,112),"Stacked monitors");
