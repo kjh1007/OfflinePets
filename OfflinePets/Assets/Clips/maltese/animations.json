@@ -492,6 +492,29 @@
       "action": "house",
       "source": "house.webp",
       "sheet": "house.png",
+      "frameCount": 13,
+      "durationsMs": [
+        500,
+        80,
+        80,
+        80,
+        80,
+        80,
+        80,
+        299,
+        80,
+        80,
+        80,
+        80,
+        1000
+      ],
+      "loopCount": 4
+    },
+    {
+      "id": "house2",
+      "action": "house",
+      "source": "house2.webp",
+      "sheet": "house2.png",
       "frameCount": 18,
       "durationsMs": [
         100,

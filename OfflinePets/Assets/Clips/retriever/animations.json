@@ -469,6 +469,27 @@
       "loopCount": 4
     },
     {
+      "id": "house2",
+      "action": "house",
+      "source": "house2.webp",
+      "sheet": "house2.png",
+      "frameCount": 11,
+      "durationsMs": [
+        500,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        500,
+        100,
+        1500
+      ],
+      "loopCount": 4
+    },
+    {
       "id": "laugh1",
       "action": "laugh",
       "source": "laugh1.webp",

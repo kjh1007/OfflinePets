@@ -50,7 +50,7 @@ internal static class SelfTest
         }
         Check(count==57,"All 57 sprite frames are nonempty, frozen and correctly cropped");
         Check(PetPackage.ValidId("retriever") && !PetPackage.ValidId("../bad") && !PetPackage.ValidId("bad\n") && !PetPackage.ValidId("builtin"),"Package ID validation");
-        foreach (var (id, expectedClips, expectedFrames) in new[]{("maltese",35,591),("retriever",33,537)})
+        foreach (var (id, expectedClips, expectedFrames) in new[]{("maltese",36,604),("retriever",34,548)})
         {
             var full = PetPackage.BuiltIn(id);
             var variants=new HashSet<string>();
