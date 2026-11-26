@@ -19,6 +19,8 @@ public partial class ManagerWindow : Window
     {
         _manager=manager;InitializeComponent();_manager.Changed+=Refresh;
         Closed+=(_,_)=>_manager.Changed-=Refresh;
+        RetrieverIcon.IsChecked=manager.Settings.UseRetrieverIcon;
+        MalteseIcon.IsChecked=!manager.Settings.UseRetrieverIcon;
         LoginCheck.IsChecked=System.IO.File.Exists(LoginStartup.ShortcutPath);
         RoamCheck.IsChecked=manager.Settings.CrossDisplayRoaming;
         TopCheck.IsChecked=manager.Settings.AlwaysOnTop;PlatformCheck.IsChecked=manager.Settings.WindowPlatforms;GreetingCheck.IsChecked=manager.Settings.PetGreetings;SpeedSlider.Value=manager.Settings.Speed;
@@ -54,6 +56,12 @@ public partial class ManagerWindow : Window
     }
     private void ApplyGlobal(object sender,RoutedEventArgs e)
     {
+        bool retriever=RetrieverIcon.IsChecked==true;
+        if (_manager.Settings.UseRetrieverIcon!=retriever)
+        {
+            ((App)Application.Current).ApplyIcon(retriever);
+            _manager.Settings.UseRetrieverIcon=retriever;
+        }
         _manager.ApplyGlobal(TopCheck.IsChecked==true,PlatformCheck.IsChecked==true,GreetingCheck.IsChecked==true,(int)SpeedSlider.Value,RoamCheck.IsChecked==true);
         PetManager.Safe(() =>
         {

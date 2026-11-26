@@ -16,6 +16,6 @@
   <ItemGroup>
     <Content Include="OpenPets-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Clips\**\*.png;Assets\Clips\**\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Resource Include="Assets\pet.json;Assets\spritesheet.webp;Assets\spritesheet.png;Assets\pet.ico" />
+    <Resource Include="Assets\pet.json;Assets\spritesheet.webp;Assets\spritesheet.png;Assets\pet.ico;Assets\retriever.ico" />
   </ItemGroup>
 </Project>

@@ -15,6 +15,20 @@ public partial class App : Application
     private Forms.NotifyIcon? _tray;
     private System.Drawing.Icon? _icon;
     private ManagerWindow? _window;
+    private System.Windows.Media.Imaging.BitmapFrame? _windowIcon;
+    internal void ApplyIcon(bool retriever)
+    {
+        var uri=new Uri(retriever ? "pack://application:,,,/Assets/retriever.ico" : "pack://application:,,,/Assets/pet.ico");
+        var frame=System.Windows.Media.Imaging.BitmapFrame.Create(uri);
+        using var stream=GetResourceStream(uri)!.Stream;
+        using var source=new System.Drawing.Icon(stream,System.Windows.Forms.SystemInformation.SmallIconSize);
+        var next=(System.Drawing.Icon)source.Clone();
+        if (_tray!=null) _tray.Icon=next;
+        _icon?.Dispose();
+        _icon=next;
+        _windowIcon=frame;
+        if (_window!=null) _window.Icon=frame;
+    }
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -38,8 +52,7 @@ public partial class App : Application
     }
     private void CreateTray()
     {
-        using var stream=GetResourceStream(new Uri("pack://application:,,,/Assets/pet.ico"))!.Stream;
-        using var original=new System.Drawing.Icon(stream);_icon=(System.Drawing.Icon)original.Clone();
+        ApplyIcon(_manager!.Settings.UseRetrieverIcon);
         var menu=new Forms.ContextMenuStrip();
         void Item(string name,Action action){menu.Items.Add(name,null,(_,_)=>Dispatcher.Invoke(()=>PetManager.Safe(action)));}
         Item("펫 관리",ShowManager);Item("리트리버 추가",()=>_manager!.Add("retriever"));
@@ -52,7 +65,7 @@ public partial class App : Application
     internal void ShowManager()
     {
         if(_manager==null)return;
-        if(_window==null){_window=new ManagerWindow(_manager);_window.Closed+=(_,_)=>_window=null;_window.Show();}
+        if(_window==null){_window=new ManagerWindow(_manager){Icon=_windowIcon};_window.Closed+=(_,_)=>_window=null;_window.Show();}
         else{if(_window.WindowState==WindowState.Minimized)_window.WindowState=WindowState.Normal;_window.Activate();}
     }
     protected override void OnExit(ExitEventArgs e)
