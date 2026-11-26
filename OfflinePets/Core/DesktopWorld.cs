@@ -53,8 +53,11 @@ internal sealed class DesktopWorld
     }
 
     public Platform? Follow(Platform previous, ref double x, ref double y, double width, double height)
+        => Follow(_platforms,previous,ref x,ref y,width,height);
+
+    internal static Platform? Follow(List<Platform> platforms, Platform previous, ref double x, ref double y, double width, double height)
     {
-        foreach (var current in _platforms)
+        foreach (var current in platforms)
         {
             if (current.Window != previous.Window) continue;
             double offset = Math.Clamp(x + width / 2 - previous.Bounds.Left, 0, current.Bounds.Width);

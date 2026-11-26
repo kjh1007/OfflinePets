@@ -117,9 +117,19 @@ internal sealed class SpriteLibrary
             .Select(e => new SpriteClip(e, folder, width, height, columns)).ToLookup(c => c.Action);
     }
 
+    private readonly Dictionary<string, Queue<SpriteClip>> _remaining = new();
+
     public SpriteClip Pick(params string[] actions)
     {
-        var group = Actions[actions[Random.Shared.Next(actions.Length)]];
-        return group.ElementAt(Random.Shared.Next(group.Count()));
+        string action=actions[Random.Shared.Next(actions.Length)];
+        if (!_remaining.TryGetValue(action,out var queue))
+            _remaining[action]=queue=new Queue<SpriteClip>();
+        if (queue.Count==0)
+        {
+            var clips=Actions[action].ToArray();
+            Random.Shared.Shuffle(clips);
+            foreach (var clip in clips) queue.Enqueue(clip);
+        }
+        return queue.Dequeue();
     }
 }

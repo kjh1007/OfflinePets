@@ -33,6 +33,10 @@ internal static class SelfTest
         foreach (var (id, expectedClips, expectedFrames) in new[]{("maltese",35,591),("retriever",33,537)})
         {
             var full = PetPackage.BuiltIn(id);
+            var variants=new HashSet<string>();
+            foreach (var variant in full.Library!.Actions["run"])
+                variants.Add(full.Library.Pick("run").Id);
+            Check(variants.Count==2,id+": both run variants appear in one rotation");
             int clips = 0, frames = 0;
             foreach (var group in full.Library!.Actions)
             foreach (var clip in group)
@@ -78,6 +82,14 @@ internal static class SelfTest
         Check(world.Support(100,500,112,floor)==null,"Unsupported position");
         Check(world.Landing(100,112,1000,1100,floor)==1040,"Swept floor collision");
         Check(world.Landing(100,112,700,900,floor)==null,"Free fall without collision");
+        var oldWindow=new DesktopWorld.Platform(new IntPtr(27),new(100,400,600,700),new(100,400,600,700));
+        var moved=new DesktopWorld.Platform(oldWindow.Window,new(230,290,600,650),new(230,290,600,650));
+        var platforms=new List<DesktopWorld.Platform>{moved};
+        double px=160,py=300;
+        Check(DesktopWorld.Follow(platforms,oldWindow,ref px,ref py,100,100)==moved && px==290 && py==190,
+            "Follow platform up and across while resizing");
+        platforms.Clear();
+        Check(DesktopWorld.Follow(platforms,moved,ref px,ref py,100,100)==null,"Removed platform releases pet");
         var left=new PixelRect(-1920,0,0,1080);
         Check(DesktopWorld.SharedPassage(left,floor,112,112),"Negative-coordinate neighbor");
         Check(DesktopWorld.SharedPassage(new(0,-900,1440,0),floor,112,112),"Stacked monitors");
