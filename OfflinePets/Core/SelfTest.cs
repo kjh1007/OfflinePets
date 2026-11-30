@@ -186,6 +186,18 @@ internal static class SelfTest
             }
             Check(pet.CurrentAction=="neutral","Neutral resumes after throw settles");
             Check(sideways && bounces>=1 && !pet.Moving && Math.Abs(pet.Y+pet.H-area.Bottom)<1,"Drag release travels sideways, rebounds and settles");
+            // A native move can invalidate the requested-position cache without changing X/Y.
+            pet.Clamp(world);pet.ApplyPosition();
+            int expectedX=(int)Math.Round(pet.X), expectedY=(int)Math.Round(pet.Y);
+            Check(pet.Window.MovePixels(expectedX,area.Bottom+10),"Simulate external HWND displacement");
+            pet.ApplyPosition();
+            Check(Native.GetWindowRect(pet.Window.Handle,out var restored) &&
+                restored.Left==expectedX && restored.Top==expectedY,"Cached position restores displaced HWND");
+            pet.Y=area.Bottom+20;
+            pet.Perform(Behavior.Jump,0);
+            pet.Tick(16,.016,world,100);
+            Check(pet.Y+pet.H<=area.Bottom,"Ascending pet recovers from below work area");
+            pet.Y=area.Bottom-pet.H;pet.ApplyPosition();
             pet.Perform(Behavior.Jump,0);
             Check(pet.CurrentAction!="fall","Ascending jump excludes fall animation");
             bool descended=false;
