@@ -86,6 +86,16 @@ ARM64 배포본은 `-Runtime win-arm64`로 빌드합니다. 결과는 `publish\<
 
 GitHub Actions에서 Windows x64·ARM64 빌드와 EXE 자체 테스트를 수행합니다. `main`의 [`OfflinePets.csproj`](OfflinePets/OfflinePets.csproj)에서 버전을 올리면 두 빌드가 통과한 뒤 해당 버전의 GitHub Release가 자동으로 생성됩니다. 이미 배포된 버전은 다시 게시하지 않습니다.
 
+### 신규 애니메이션 원본 추가 (Codex 불필요)
+
+GitHub 저장소의 `AnimationSources/<pet>/<action>/<clip>.webp`에 360×360 애니메이션 WebP를 업로드합니다. `pet`은 `maltese` 또는 `retriever`입니다. 예를 들어 `AnimationSources/maltese/eat/eat2.webp`는 기존 간식 먹기 동작의 새 변형입니다. `AnimationSources/maltese/eat.webp`처럼 짧은 경로도 지원합니다(기존 ID라면 기존 액션을 유지하며 교체하고, 신규 ID라면 파일명을 액션명으로 사용).
+
+- 기존 액션의 새 변형은 C# 변경이 필요 없습니다. 완전히 새로운 액션은 `PetInstance.IdleEmotions` 및 `PetManager`의 메뉴 이름에 등록하고 양쪽 펫에 해당 액션을 준비합니다.
+- CI는 원본 프레임별 시간과 반복 횟수를 읽고 4열 PNG 시트 및 JSON을 생성합니다. PNG를 다시 읽어 프레임 픽셀을 검증합니다. 기존 클립은 원본이 따로 올라오지 않으면 그대로 유지됩니다.
+- 생성물은 빌드 아티팩트로만 전달되며 저장소에 자동 커밋하지 않습니다. 로컬 빌드가 필요하면 Python 3.12와 Pillow 12.3.0을 설치하고 `python tools/convert_animations.py --output OfflinePets/Assets/Clips`를 먼저 실행합니다.
+- 새 실행파일 배포가 필요하면 원본 및 코드 등록을 완료한 뒤 프로젝트 버전을 올립니다. 기존 배포 버전은 덮어쓰지 않습니다.
+- 원본은 재배포 권한을 확인한 이미지에 한해 업로드하세요.
+
 ## 오프라인 동작
 
 일반적인 펫 동작에는 인터넷 연결이 필요하지 않습니다. 네트워크는 사용자가 업데이트 확인 및 다운로드를 요청할 때 사용합니다.
