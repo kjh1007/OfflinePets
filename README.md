@@ -1,6 +1,6 @@
-# OfflinePets v0.1.0
+# OfflinePets v0.2.0
 
-Windows 전용, 오프라인 데스크톱 마스코트 WPF 프로젝트입니다. 별도 Chromium, WebView, LLM, 육성 시스템, 플러그인 호스트, 자동 업데이트를 사용하지 않습니다. 기본 캐릭터로 사용자가 제공한 Retriever를 포함합니다. OpenPets의 기본 9개 스프라이트 행 규격을 참고해 새로 작성한 엔진이며 eSheep/OpenPets 실행 코드를 가져오지 않았습니다.
+Windows 전용, 오프라인 데스크톱 마스코트 WPF 프로젝트입니다. 별도 Chromium, WebView, LLM, 육성 시스템, 플러그인 호스트를 사용하지 않습니다. 기본 캐릭터로 사용자가 제공한 Retriever를 포함합니다. OpenPets의 기본 9개 스프라이트 행 규격을 참고해 새로 작성한 엔진이며 eSheep/OpenPets 실행 코드를 가져오지 않았습니다.
 
 ## 시작하기
 
@@ -24,10 +24,10 @@ dotnet build .\OfflinePets.sln -c Release
 PowerShell 실행 정책으로 스크립트가 차단되면 정책을 변경하지 않고 아래 명령을 직접 실행할 수 있습니다.
 
 ```powershell
-dotnet publish .\OfflinePets\OfflinePets.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:PublishTrimmed=false -o .\publish\win-x64
+dotnet publish .\OfflinePets\OfflinePets.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:PublishTrimmed=false -o .\publish\win-x64
 ```
 
-`publish\win-x64\OfflinePets.exe`가 배포 대상입니다. 자체 포함 단일 파일이므로 정상적으로 publish된 경우 대상 PC에 별도의 .NET 설치가 필요 없습니다. 단, .NET 자체 포함 런타임 크기가 포함되며 런타임 네이티브 구성 요소는 실행 시 임시 경로에 추출될 수 있습니다. ARM64는 `Publish.ps1 -Runtime win-arm64`. 빌드 시 SDK/runtime pack이 설치되어 있지 않으면 복원 단계에서 Microsoft NuGet 접근이 필요할 수 있습니다. 실행 프로그램에는 네트워크 기능이 없습니다. 이번 제공물에는 **빌드된 EXE가 포함되지 않습니다**.
+`publish\win-x64\OfflinePets.exe`가 배포 대상입니다. 자체 포함 단일 파일이므로 정상적으로 publish된 경우 대상 PC에 별도의 .NET 설치가 필요 없습니다. 단, .NET 자체 포함 런타임 크기가 포함되며 런타임 네이티브 구성 요소는 실행 시 임시 경로에 추출될 수 있습니다. ARM64는 `Publish.ps1 -Runtime win-arm64`. 빌드 시 SDK/runtime pack이 설치되어 있지 않으면 복원 단계에서 Microsoft NuGet 접근이 필요할 수 있습니다. 펫 관리 창의 **업데이트 확인** 버튼을 누르면 GitHub의 최신 정식 Release를 조회합니다. 새 버전을 승인하면 현재 아키텍처용 EXE의 SHA-256을 확인한 뒤 같은 위치에 설치하고 다시 시작합니다. 실행파일을 쓰기 가능한 폴더에 보관하세요. GitHub Actions는 push와 PR에서 Windows x64·ARM64 빌드 및 자체 검사를 수행하고, 프로젝트 버전과 같은 v태그를 push하면 두 실행파일을 Release에 게시합니다.
 
 ## 캐릭터 가져오기
 

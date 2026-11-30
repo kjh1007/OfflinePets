@@ -103,7 +103,7 @@ internal sealed class SpriteLibrary
 
     public SpriteLibrary(string id)
     {
-        string folder = Path.Combine(AppContext.BaseDirectory, "Assets", "Clips", id);
+        string folder = Path.Combine(Path.GetDirectoryName(typeof(SpriteLibrary).Assembly.Location)!, "Assets", "Clips", id);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "animations.json")));
         var manifest = doc.RootElement;
         if (manifest.GetProperty("formatVersion").GetInt32() != 1 || manifest.GetProperty("order").GetString() != "row-major" ||

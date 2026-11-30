@@ -11,6 +11,28 @@ namespace OfflinePets.UI;
 public partial class ManagerWindow : Window
 {
     private readonly PetManager _manager;
+    private readonly System.Threading.CancellationTokenSource _closed = new();
+    private async void CheckUpdate(object sender,RoutedEventArgs e)
+    {
+        UpdateButton.IsEnabled = false;
+        UpdateButton.Content = "확인 중…";
+        try
+        {
+            var update = await ReleaseUpdate.CheckAsync(_closed.Token);
+            if (_closed.IsCancellationRequested) return;
+            string current = ReleaseUpdate.Current.ToString(3);
+            if (update == null) { MessageBox.Show(this,$"현재 최신 버전입니다 (v{current}).","OfflinePets"); return; }
+            if (MessageBox.Show(this,$"v{current} → v{update.Version}\n다운로드 후 OfflinePets를 다시 시작할까요?",
+                "OfflinePets 업데이트",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            UpdateButton.Content = "다운로드 중…";
+            await update.InstallAsync(_closed.Token);
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex) when (!_closed.IsCancellationRequested)
+        { MessageBox.Show(this,ex.Message,"업데이트 실패",MessageBoxButton.OK,MessageBoxImage.Warning); }
+        catch (Exception) when (_closed.IsCancellationRequested) { }
+        finally { UpdateButton.Content = "업데이트 확인"; UpdateButton.IsEnabled = true; }
+    }
     private sealed record Row(PetInstance Pet,string Name,string Detail,BitmapSource Preview);
     private (string Name, int Size, bool Paused) _loaded;
     private bool _refreshing;
@@ -18,7 +40,7 @@ public partial class ManagerWindow : Window
     internal ManagerWindow(PetManager manager)
     {
         _manager=manager;InitializeComponent();_manager.Changed+=Refresh;
-        Closed+=(_,_)=>_manager.Changed-=Refresh;
+        Closed+=(_,_)=>{ _closed.Cancel(); _manager.Changed-=Refresh; };
         RetrieverIcon.IsChecked=manager.Settings.UseRetrieverIcon;
         MalteseIcon.IsChecked=!manager.Settings.UseRetrieverIcon;
         LoginCheck.IsChecked=System.IO.File.Exists(LoginStartup.ShortcutPath);
@@ -68,7 +90,7 @@ public partial class ManagerWindow : Window
             string path=LoginStartup.ShortcutPath;
             try
             {
-                LoginStartup.Apply(LoginCheck.IsChecked==true,path,System.IO.Path.Combine(AppContext.BaseDirectory,"OfflinePets.exe"));
+                LoginStartup.Apply(LoginCheck.IsChecked==true,path,Environment.ProcessPath!);
             }
             finally { LoginCheck.IsChecked=System.IO.File.Exists(path); }
         });
