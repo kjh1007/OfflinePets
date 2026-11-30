@@ -43,7 +43,10 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name == 'push')
+    concurrency:
+      group: offlinepets-release
+      cancel-in-progress: false
     runs-on: windows-2022
     permissions:
       contents: write
@@ -59,5 +62,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = ([xml](Get-Content OfflinePets/OfflinePets.csproj -Raw)).Project.PropertyGroup.Version
-          if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag must match project Version.' }
-          gh release create $env:GITHUB_REF_NAME ./release/OfflinePets-win-x64.exe ./release/OfflinePets-win-arm64.exe --verify-tag --generate-notes --latest
+          $tag = "v$version"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $tag) { throw 'Tag must match project Version.' }
+          $releases = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[].tag_name'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check existing releases.' }
+          if ($releases -ccontains $tag) { Write-Host "Release $tag already exists; skipping."; exit 0 }
+          if ($env:GITHUB_REF_TYPE -eq 'branch') {
+            $head = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not check main head.' }
+            if ($head -ne $env:GITHUB_SHA) { Write-Host 'A newer main commit exists; skipping.'; exit 0 }
+            $existing = git ls-remote --tags origin "refs/tags/$tag"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not check existing tag.' }
+            if ($existing) { throw "Tag $tag already exists; use its tag workflow to release." }
+            gh release create $tag ./release/OfflinePets-win-x64.exe ./release/OfflinePets-win-arm64.exe --target $env:GITHUB_SHA --generate-notes --latest
+          } else {
+            gh release create $tag ./release/OfflinePets-win-x64.exe ./release/OfflinePets-win-arm64.exe --verify-tag --generate-notes --latest
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
