@@ -137,7 +137,10 @@ internal sealed class PetInstance
     public void SavePosition(){Config.X=(int)Math.Round(X);Config.Y=(int)Math.Round(Y);}
     public void ApplyPosition()
     {
-        int x=(int)Math.Round(X),y=(int)Math.Round(Y);if(x==_lastX && y==_lastY)return;
+        int x=(int)Math.Round(X),y=(int)Math.Round(Y);
+        // WPF/Windows may reposition the HWND independently (e.g. during DPI changes).
+        if(x==_lastX && y==_lastY && Native.GetWindowRect(Window.Handle,out var actual) &&
+            actual.Left==x && actual.Top==y)return;
         if(Window.MovePixels(x,y)){_lastX=x;_lastY=y;}
     }
     private void SetPose(Pose pose,double now){if(_pose!=pose){_pose=pose;if(_clip==null)_poseStart=now;}}
@@ -261,7 +264,7 @@ internal sealed class PetInstance
             return 16;
         }
         X=Math.Clamp(X,work.Left,Math.Max(work.Left,work.Right-W));
-        Y=Math.Max(work.Top,Y);
+        Y=Math.Clamp(Y,work.Top,Math.Max(work.Top,work.Bottom-H));
         if(_behavior is not (Behavior.Jump or Behavior.Fall))
         {
             var support=world.Support(X,Y+H,W,work);
