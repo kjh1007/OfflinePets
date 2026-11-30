@@ -8,12 +8,11 @@ Windows용 WPF 앱으로, 설치 프로그램이나 별도의 .NET 런타임 없
 
 ## 다운로드
 
-[최신 버전 다운로드](https://github.com/kjh1007/OfflinePets/releases/latest)
+[![Windows x64 다운로드](https://img.shields.io/badge/Windows-x64%20%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/kjh1007/OfflinePets/releases/latest/download/OfflinePets-win-x64.exe) [![Windows ARM64 다운로드](https://img.shields.io/badge/Windows-ARM64%20%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-555555?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/kjh1007/OfflinePets/releases/latest/download/OfflinePets-win-arm64.exe)
 
-| 환경 | 파일 |
-| --- | --- |
-| Windows 10/11 · Intel, AMD | `OfflinePets-win-x64.exe` |
-| Windows 10/11 · ARM64 | `OfflinePets-win-arm64.exe` |
+일반적인 Intel·AMD PC는 **x64**, ARM 기반 Windows PC는 **ARM64**를 선택하세요. Windows 10/11을 지원합니다.
+
+[릴리스 및 이전 버전 보기](https://github.com/kjh1007/OfflinePets/releases)
 
 받은 EXE를 원하는 폴더에 두고 실행하면 됩니다. 관리자 권한은 필요하지 않습니다.
 
