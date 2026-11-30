@@ -135,6 +135,7 @@ internal sealed class PetManager : IDisposable
                     "cry"=>"울기", "dance"=>"춤", "drag"=>"드래그", "fall"=>"낙하", "fury"=>"분노",
                     "happy"=>"기쁨", "health"=>"운동", "house"=>"집에 들어가기", "laugh"=>"웃음",
                     "love"=>"하트", "neutral"=>"기본", "run"=>"달리기", "sorry"=>"미안", "walk_heart"=>"하트 달리기",
+                    "eat"=>"간식 먹기", "work"=>"노동", "shock"=>"깜짝 놀라기",
                     _=>group.Key };
                 if (group.Key != "neutral" && Array.IndexOf(PetInstance.IdleEmotions, group.Key) < 0) continue;
                 var category = new MenuItem { Header = label };

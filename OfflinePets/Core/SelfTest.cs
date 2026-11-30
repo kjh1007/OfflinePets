@@ -50,13 +50,19 @@ internal static class SelfTest
         }
         Check(count==57,"All 57 sprite frames are nonempty, frozen and correctly cropped");
         Check(PetPackage.ValidId("retriever") && !PetPackage.ValidId("../bad") && !PetPackage.ValidId("bad\n") && !PetPackage.ValidId("builtin"),"Package ID validation");
-        foreach (var (id, expectedClips, expectedFrames) in new[]{("maltese",36,604),("retriever",34,548)})
+        foreach (var (id, expectedClips, expectedFrames) in new[]{("maltese",39,647),("retriever",37,583)})
         {
             var full = PetPackage.BuiltIn(id);
             var variants=new HashSet<string>();
             foreach (var variant in full.Library!.Actions["run"])
                 variants.Add(full.Library.Pick("run").Id);
             Check(variants.Count==2,id+": both run variants appear in one rotation");
+            foreach (string action in new[]{"eat","work","shock"})
+            {
+                var newClip = full.Library.Pick(action);
+                Check(newClip.Action == action && newClip.FrameEnds.Length > 1,
+                    id + ": animated " + action);
+            }
             int clips = 0, frames = 0;
             foreach (var group in full.Library!.Actions)
             foreach (var clip in group)
@@ -94,7 +100,7 @@ internal static class SelfTest
                 }
                 if (clip.IndexAt(clip.Duration, out _) != 0) throw new InvalidOperationException("Loop: "+clip.Id);
             }
-            Check(full.Library.Actions.Count==15 && clips==expectedClips && frames==expectedFrames,
+            Check(full.Library.Actions.Count==18 && clips==expectedClips && frames==expectedFrames,
                 $"{id}: {clips} clips, {frames} native frames and playback boundaries");
         }
         var world=new DesktopWorld();var floor=new PixelRect(0,0,1920,1040);

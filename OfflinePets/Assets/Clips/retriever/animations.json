@@ -895,6 +895,71 @@
         100
       ],
       "loopCount": 4
+    },
+    {
+      "id": "eat",
+      "action": "eat",
+      "source": "eat.webp",
+      "sheet": "eat.png",
+      "frameCount": 20,
+      "durationsMs": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "loopCount": 4
+    },
+    {
+      "id": "work",
+      "action": "work",
+      "source": "work.webp",
+      "sheet": "work.png",
+      "frameCount": 8,
+      "durationsMs": [
+        120,
+        120,
+        130,
+        130,
+        130,
+        130,
+        120,
+        120
+      ],
+      "loopCount": 4
+    },
+    {
+      "id": "shock",
+      "action": "shock",
+      "source": "shock.webp",
+      "sheet": "shock.png",
+      "frameCount": 7,
+      "durationsMs": [
+        500,
+        100,
+        100,
+        100,
+        100,
+        100,
+        1000
+      ],
+      "loopCount": 4
     }
   ]
 }

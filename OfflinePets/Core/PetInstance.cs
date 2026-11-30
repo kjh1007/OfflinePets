@@ -18,7 +18,7 @@ internal sealed class PetInstance
     private int _direction=1,_lastX=int.MinValue,_lastY=int.MinValue;
     private SpriteClip? _clip;
     internal string? CurrentAction => _clip?.Action;
-    internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh", "sorry" };
+    internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh", "sorry", "eat", "work", "shock" };
     private readonly DesktopWorld _world;
     private BitmapSource[]? _clipFrames;
     private Pose _pose=Pose.Idle;
