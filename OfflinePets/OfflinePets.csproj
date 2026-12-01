@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\pet.ico</ApplicationIcon>
     <AssemblyName>OfflinePets</AssemblyName>
     <RootNamespace>OfflinePets</RootNamespace>
-    <Version>0.2.2</Version>
+    <Version>0.2.3</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>
