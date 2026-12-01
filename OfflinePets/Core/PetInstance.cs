@@ -37,7 +37,8 @@ internal sealed class PetInstance
     internal bool CanScheduleAlert => !Alerting && !Config.Paused && !_drag && !_throwing && !Window.IsMouseCaptured && Window.ContextMenu?.IsOpen!=true && Clock.Now>=_manualUntil;
     private (double X,double Y,double W,double H,int Size,double Start)? _alertReturn;
     internal static double AlertTravel(SpriteClip? jump) => jump!=null && jump.FrameEnds.Length>1 ? jump.FrameEnds[^2] : 450;
-    internal static double AlertProgress(double elapsed,double duration)=>Math.Clamp(elapsed/duration,0,1);
+    // Snap sub-microsecond floating point residue at an exact simulated deadline.
+    internal static double AlertProgress(double elapsed,double duration)=>elapsed>=duration-1e-6?1:Math.Clamp(elapsed/duration,0,1);
     internal static double AlertArc(double p,double height)=>4*height*p*(1-p);
     internal bool BeginScheduleAlert(DueAlert due,System.Drawing.Rectangle area,double now)
     {
@@ -147,12 +148,19 @@ internal sealed class PetInstance
     internal void EndScheduleAlert()
     {
         if(_alertMotion is not { } a)return;
-        _alertMotion=null;_alertReturn=null;
-        Window.IsHitTestVisible=true;
-        if(Window.IsClosed)return;
-        Window.SetSize(Config.Size);W=a.W*Config.Size/a.Size;H=a.H*Config.Size/a.Size;
-        X=a.X;Y=a.Y;_direction=a.Direction;_lastX=int.MinValue;
-        Clamp(_world);ApplyPosition();
+        _alertReturn=null;
+        try
+        {
+            if(Window.IsClosed)return;
+            // Leave the alert reservation active during synchronous WPF size/layout events.
+            // Otherwise MetricsChanged can clamp against a transient enlarged HWND.
+            Window.SetSize(Config.Size);
+            Window.UpdateLayout();
+            W=a.W*Config.Size/a.Size;H=a.H*Config.Size/a.Size;
+            X=a.X;Y=a.Y;_direction=a.Direction;_lastX=int.MinValue;
+            Clamp(_world);ApplyPosition();
+        }
+        finally{_alertMotion=null;Window.IsHitTestVisible=true;}
         Perform(Behavior.Rest,Clock.Now);
     }
     internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh", "sorry", "eat", "work", "shock" };

@@ -195,7 +195,10 @@ internal static class SelfTest
             Check(pet.Config.X==(int)Math.Round(original.X) && pet.Config.Y==(int)Math.Round(original.Y),"Alert position is not persisted");
             pet.BeginScheduleReturn(alertStart+8000);
             Check(!pet.AdvanceScheduleReturn(alertStart+8200),"Return interpolates instead of teleporting");
-            Check(pet.AdvanceScheduleReturn(alertStart+8450) && !pet.Alerting && Math.Abs(pet.X-original.X)<1 && Math.Abs(pet.Y-original.Y)<1,"Return restores original pet position");
+            Check(PetInstance.AlertProgress(450-1e-10,450)==1,"Exact return deadline tolerates clock rounding");
+            bool returned=pet.AdvanceScheduleReturn(alertStart+8450);
+            Check(returned && !pet.Alerting && Math.Abs(pet.X-original.X)<1 && Math.Abs(pet.Y-original.Y)<1,
+                $"Return restores original pet position (complete={returned}, active={pet.Alerting}, original={original.X:F3},{original.Y:F3}, actual={pet.X:F3},{pet.Y:F3}, size={pet.W:F3}x{pet.H:F3})");
             pet.Perform(Behavior.Wave,0);
             Check(pet.CurrentAction=="hi","Greeting command starts hi");
             double duration=pet.Package.Library!.Pick("hi").Duration;
