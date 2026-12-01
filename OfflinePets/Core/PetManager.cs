@@ -125,7 +125,7 @@ internal sealed class PetManager : IDisposable
         var menu=new ContextMenu{Placement=PlacementMode.MousePoint,PlacementTarget=pet.Window};
         void Item(string text,Action action,bool enabled=true){var item=new MenuItem{Header=text,IsEnabled=enabled};item.Click+=(_,_)=>action();menu.Items.Add(item);}
         Item(pet.Config.Name,()=>{},false);menu.Items.Add(new Separator());
-        Item("인사하기",()=>{pet.Perform(Behavior.Wave,Clock.Now);Wake();},!pet.Config.Paused);
+        Item("인사하기",()=>{pet.Perform(Behavior.Wave,Clock.Now,manual:true);Wake();},!pet.Config.Paused);
         if (pet.Package.Library is { } library)
         {
             if (library.Actions.Contains("eat"))

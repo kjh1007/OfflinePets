@@ -103,6 +103,7 @@ public partial class ManagerWindow : Window
         var dialog=new OpenFileDialog{Title="로컬 OpenPets pet.json 선택",Filter="Pet manifest (pet.json)|pet.json",CheckFileExists=true,Multiselect=false};
         if(dialog.ShowDialog(this)==true)PetManager.Safe(()=>_manager.Import(dialog.FileName));
     }
+    private void OpenSchedules(object sender,RoutedEventArgs e)=>((App)Application.Current).ShowSchedules();
     private void ToggleHide(object sender,RoutedEventArgs e)=>_manager.SetHidden(!_manager.Settings.Hidden);
     private void PauseAll(object sender,RoutedEventArgs e)=>_manager.PauseAll(true);
     private void ResumeAll(object sender,RoutedEventArgs e)=>_manager.PauseAll(false);
