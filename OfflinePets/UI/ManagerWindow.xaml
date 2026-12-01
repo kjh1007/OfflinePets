@@ -36,6 +36,6 @@
    </Border>
   </Grid>
   <DockPanel Grid.Row="3" Margin="0,12,0,0"><Button DockPanel.Dock="Right" Content="외부 펫 가져오기" Click="ImportPet" Margin="0"/><Button DockPanel.Dock="Right" Content="추가" Click="AddPet" Margin="8,0"/><ComboBox x:Name="PackagesBox" VerticalContentAlignment="Center" Padding="6"/></DockPanel>
-  <DockPanel Grid.Row="4" Margin="0,13,0,0"><Button x:Name="HideButton" DockPanel.Dock="Right" Click="ToggleHide" Margin="0"/><Button DockPanel.Dock="Right" Content="모두 재개" Click="ResumeAll"/><Button DockPanel.Dock="Right" Content="모두 멈춤" Click="PauseAll"/><TextBlock Text="우클릭: 행동 메뉴 · 드래그: 이동" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11" Foreground="#64748B"/></DockPanel>
+  <DockPanel Grid.Row="4" Margin="0,13,0,0"><Button x:Name="HideButton" DockPanel.Dock="Right" Click="ToggleHide" Margin="0"/><Button DockPanel.Dock="Right" Content="모두 재개" Click="ResumeAll"/><Button DockPanel.Dock="Right" Content="모두 멈춤" Click="PauseAll"/><Button DockPanel.Dock="Left" Content="스케줄 관리" Click="OpenSchedules"/><TextBlock Text="우클릭: 행동 메뉴 · 드래그: 이동" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11" Foreground="#64748B"/></DockPanel>
  </Grid>
 </Window>

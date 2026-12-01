@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Threading;
+using OfflinePets.UI;
+
+namespace OfflinePets.Core;
+
+internal sealed class ScheduleManager : IDisposable
+{
+    private readonly PetManager _pets;
+    private readonly DispatcherTimer _timer=new(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(1)};
+    private readonly NotificationManager _notifications;
+    private DateTime _last=DateTime.Now;
+    private readonly Dictionary<string,DateTime> _fired=new();
+    private bool _disposed;
+    public List<PetSchedule> Items {get;private set;}
+    public string? Warning {get;}
+    public ScheduleManager(PetManager pets,Action<string,string> fallback)
+    {
+        _pets=pets;
+        Items=ScheduleStore.Load(out var warning);Warning=warning;
+        _notifications=new(pets,fallback);
+        _timer.Tick+=Tick;_pets.Changed+=Refresh;
+        Refresh();
+    }
+    public void Replace(List<PetSchedule> items)
+    {
+        ScheduleStore.Save(items);
+        Items=items;
+        _last=DateTime.Now;
+        _notifications.ClearPending();
+        Refresh();
+    }
+    private void Refresh()
+    {
+        if(_disposed)return;
+        Apply(DateTime.Now);
+        if(Items.Any(s=>s.Enabled)){if(!_timer.IsEnabled){_last=DateTime.Now;_timer.Start();}}
+        else _timer.Stop();
+    }
+    private void Apply(DateTime now)
+    {
+        foreach(var pet in _pets.Pets)
+        {
+            var s=ScheduleRules.Active(Items,pet.Config.InstanceId,now);
+            pet.SetScheduleBehavior(s?.Action,s?.Mode??ScheduleMode.General);
+        }
+    }
+    private void Tick(object? sender,EventArgs e)
+    {
+        var now=DateTime.Now;
+        try
+        {
+            Apply(now);
+            // Skip old notifications after sleep or clock jumps; preserve the last minute.
+            var from=_last<now.AddMinutes(-1)?now.AddMinutes(-1):_last;
+            foreach(var d in ScheduleRules.Due(Items,from,now).OrderBy(x=>x.At).ThenBy(x=>x.Key))
+                if(_fired.TryAdd(d.Key,now))_notifications.Enqueue(d);
+            foreach(var key in _fired.Where(x=>x.Value<now.AddDays(-9)).Select(x=>x.Key).ToArray())_fired.Remove(key);
+        }
+        catch(Exception ex){System.Diagnostics.Trace.TraceWarning("Schedule: "+ex.Message);}
+        finally{_last=now;}
+    }
+    public void Dispose()
+    {
+        if(_disposed)return;_disposed=true;
+        _timer.Stop();_timer.Tick-=Tick;_pets.Changed-=Refresh;_notifications.Dispose();
+    }
+}
+
+internal sealed class NotificationManager : IDisposable
+{
+    private readonly PetManager _pets;
+    private readonly Action<string,string> _fallback;
+    private readonly Queue<(DueAlert Due,string? PetId)> _queue=new();
+    private NotificationWindow? _window;
+    private bool _disposed;
+    public NotificationManager(PetManager pets,Action<string,string> fallback){_pets=pets;_fallback=fallback;}
+    private PetInstance[] Eligible()=>_pets.Settings.Hidden?Array.Empty<PetInstance>():_pets.Pets.Where(p=>!p.Config.Paused && p.Window.IsVisible).ToArray();
+    public void Enqueue(DueAlert due)
+    {
+        var eligible=Eligible();
+        if(due.Schedule.Target==AlertTarget.All && eligible.Length>0)
+        {
+            foreach(var p in eligible)if(_queue.Count<100)_queue.Enqueue((due,p.Config.InstanceId));
+        }
+        else if(_queue.Count<100)_queue.Enqueue((due,due.Schedule.Target==AlertTarget.Selected?due.Schedule.AlertPetId:null));
+        Next();
+    }
+    private void Next()
+    {
+        if(_disposed || _window!=null)return;
+        while(_queue.Count>0)
+        {
+            var (d,id)=_queue.Dequeue();
+            if(DateTime.Now-d.At>TimeSpan.FromMinutes(3))continue;
+            var eligible=Eligible();
+            var p=eligible.FirstOrDefault(x=>x.Config.InstanceId==id)??(eligible.Length==0?null:eligible[Random.Shared.Next(eligible.Length)]);
+            if(p==null){Fallback(d);continue;}
+            try
+            {
+                var screen=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(p.X+p.W/2),(int)(p.Y+p.H/2)));
+                var bounds=screen.Bounds;
+                if(DesktopWorld.CoversMonitor(DesktopWorld.FullscreenClient(Native.GetForegroundWindow()),new PixelRect(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom)))
+                {Fallback(d);continue;}
+                var window=new NotificationWindow(d,p,()=>!_pets.Settings.Hidden && _pets.Pets.Contains(p) && !p.Config.Paused && p.Window.IsVisible);
+                _window=window;
+                window.Closed+=(_,_)=>{if(ReferenceEquals(_window,window))_window=null;System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(Next));};
+                window.ShowAt();
+                if(d.Alert.Sound)System.Media.SystemSounds.Asterisk.Play();
+                if(d.Alert.Strength==AlertStrength.Normal && p.TryScheduleAlert(d.Alert.Action))_pets.Wake();
+                return;
+            }
+            catch(Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning(ex.Message);
+                var failed=_window;_window=null;try{failed?.Close();}catch{}
+                Fallback(d);
+            }
+        }
+    }
+    private void Fallback(DueAlert d){_fallback(d.Schedule.Name,d.Text);}
+    public void ClearPending(){_queue.Clear();var w=_window;_window=null;w?.Close();}
+    public void Dispose(){_disposed=true;ClearPending();}
+}

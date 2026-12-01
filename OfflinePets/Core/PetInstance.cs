@@ -18,6 +18,20 @@ internal sealed class PetInstance
     private int _direction=1,_lastX=int.MinValue,_lastY=int.MinValue;
     private SpriteClip? _clip;
     internal string? CurrentAction => _clip?.Action;
+    private string? _scheduleAction;
+    private ScheduleMode _scheduleMode;
+    internal void SetScheduleBehavior(string? action,ScheduleMode mode)
+    {
+        if(Config.Paused || Package.Library is not { } lib || action==null || !lib.Actions.Contains(action))
+        { _scheduleAction=null;_scheduleMode=ScheduleMode.General;return; }
+        _scheduleAction=action;_scheduleMode=mode;
+    }
+    internal bool TryScheduleAlert(string action)
+    {
+        if(_drag || _throwing || _crossing!=null || Config.Paused || _behavior is Behavior.Fall or Behavior.Jump ||
+            Package.Library is not { } lib)return false;
+        PlayAction(lib.Actions.Contains(action)?action:"neutral",Clock.Now);return true;
+    }
     internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh", "sorry", "eat", "work", "shock" };
     private readonly DesktopWorld _world;
     private BitmapSource[]? _clipFrames;
@@ -83,7 +97,7 @@ internal sealed class PetInstance
         return distance;
     }
     public bool Moving => !_drag && !Config.Paused && (_behavior is Behavior.Roam or Behavior.Jump or Behavior.Fall);
-    public bool CanGreet(double now) => !_drag && !Config.Paused && now>=_greetAfter && (_behavior is Behavior.Rest or Behavior.Roam or Behavior.Wait);
+    public bool CanGreet(double now) => _scheduleMode!=ScheduleMode.Fixed && !_drag && !Config.Paused && now>=_greetAfter && (_behavior is Behavior.Rest or Behavior.Roam or Behavior.Wait);
     public PetInstance(PetConfig config,PetPackage package,DesktopWorld world,bool topmost,double now,int index,Action<PetInstance> onMenu,Action changed,Action wake)
     {
         _world=world;Config=config;Package=package;Window=new(config.Size,topmost,package.Aspect);
@@ -229,6 +243,8 @@ internal sealed class PetInstance
     private void Choose(double now)
     {
         int n=Random.Shared.Next(100);
+        if (_scheduleAction!=null && (_scheduleMode==ScheduleMode.Fixed || (_scheduleMode==ScheduleMode.Priority && n<65)))
+        { PlayAction(_scheduleAction,now);return; }
         if (Package.Library != null)
         {
             if (_behavior != Behavior.Rest) Perform(Behavior.Rest,now);
