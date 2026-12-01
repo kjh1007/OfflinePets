@@ -109,6 +109,9 @@ internal static class SelfTest
             Check(PetInstance.ActionDuration(workClip) == 2000, id + ": work lasts two seconds");
             foreach (string action in PetInstance.IdleEmotions)
                 Check(full.Library.Actions.Contains(action), id + ": registered action " + action);
+            var jump=full.Library.Pick("jump");
+            Check(jump.FrameEnds.Length==(id=="maltese"?19:18) && jump.LoopCount==4 &&
+                PetInstance.AlertTravel(jump)==(id=="maltese"?1460:1380),id+": original jump timing, excluding last hold");
             int clips = 0, frames = 0;
             foreach (var group in full.Library!.Actions)
             foreach (var clip in group)
@@ -169,7 +172,7 @@ internal static class SelfTest
             Check(!pet.Window.IsClosed && pet.Window.IsVisible,"External close leaves managed pet usable");
             pet.Hide();pet.Show();
             Check(pet.Window.IsVisible,"Managed pet can be shown again after shell close request");
-            var notice=new UI.NotificationWindow(new DueAlert(new PetSchedule(),new ScheduleAlert{Strength=AlertStrength.Focus},DateTime.Now,DateTime.Now),pet,()=>true,()=>{});
+            var notice=new UI.NotificationWindow(new DueAlert(new PetSchedule(),new ScheduleAlert{Strength=AlertStrength.Normal},DateTime.Now,DateTime.Now),pet,()=>true,()=>{});
             try
             {
                 notice.ShowAt();
@@ -178,6 +181,8 @@ internal static class SelfTest
                 Check(notice.Content is System.Windows.Controls.StackPanel panel && panel.Children.Count==1,"Notification shows bubble only, no duplicate pet");
             }
             finally{notice.Close();}
+            Check(!pet.Alerting,"Closing notification releases pet");
+            Check(PetInstance.AlertProgress(450,450)==1 && PetInstance.AlertArc(0,100)==0 && PetInstance.AlertArc(1,100)==0 && PetInstance.AlertArc(.5,100)==100,"Alert trajectory endpoints and apex");
             pet.Perform(Behavior.Wave,0);
             Check(pet.CurrentAction=="hi","Greeting command starts hi");
             double duration=pet.Package.Library!.Pick("hi").Duration;

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from convert_animations import generate, timing
+from convert_animations import convert, generate, timing
 
 
 class AnimationTests(unittest.TestCase):
@@ -48,6 +48,23 @@ class AnimationTests(unittest.TestCase):
             flat.write_bytes(path.read_bytes())
             with self.assertRaisesRegex(ValueError, "duplicate source"):
                 generate(root, out)
+
+    def test_only_explicit_first_transparent_frame(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "jump.webp"
+            frames = [Image.new("RGBA", (360, 360), c) for c in ("#00000000", "red", "blue")]
+            frames[0].save(path, save_all=True, append_images=frames[1:],
+                           duration=[100, 80, 1500], loop=4, lossless=True)
+            with self.assertRaisesRegex(ValueError, "frame 0: fully transparent"):
+                convert(path, root / "out.png", 360, 360, 4)
+            self.assertEqual(convert(path, root / "out.png", 360, 360, 4,
+                                     allow_transparent_start=True), ([100, 80, 1500], 4))
+            frames = [Image.new("RGBA", (360, 360), c) for c in ("red", "#00000000", "blue")]
+            frames[0].save(path, save_all=True, append_images=frames[1:],
+                           duration=[100, 80, 1500], loop=4, lossless=True)
+            with self.assertRaisesRegex(ValueError, "frame 1: fully transparent"):
+                convert(path, root / "out.png", 360, 360, 4, allow_transparent_start=True)
 
     def test_bad_riff(self):
         with self.assertRaises(ValueError):

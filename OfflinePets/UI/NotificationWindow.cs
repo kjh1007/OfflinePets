@@ -17,11 +17,15 @@ internal sealed class NotificationWindow : Window
     private readonly PetInstance _pet;
     private readonly Func<bool> _valid;
     private readonly Action _fallback;
-    // No jump source assets in this release. Keep the real pet and its normal position.
+    // Normal follows the existing pet; enlarged alerts target the foreground monitor.
     internal static System.Windows.Forms.Screen TargetScreen(AlertStrength strength,PetInstance pet)
-        =>System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(pet.X+pet.W/2),(int)(pet.Y+pet.H/2)));
-    private readonly DispatcherTimer _timer=new(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(40)};
-    private readonly double _start=Clock.Now;
+        =>strength!=AlertStrength.Normal && Native.GetForegroundWindow()!=IntPtr.Zero
+            ?System.Windows.Forms.Screen.FromHandle(Native.GetForegroundWindow())
+            :System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(pet.X+pet.W/2),(int)(pet.Y+pet.H/2)));
+    private readonly DispatcherTimer _timer=new(DispatcherPriority.Normal){Interval=TimeSpan.FromMilliseconds(16)};
+    private double? _shownAt;
+    private bool _started,_soundPlayed;
+    private System.Windows.Forms.Screen? _screen;
     private readonly int _seconds;
     private IntPtr _handle;
     public NotificationWindow(DueAlert due,PetInstance pet,Func<bool> valid,Action fallback)
@@ -46,14 +50,18 @@ internal sealed class NotificationWindow : Window
             Native.SetWindowLong(_handle,Native.ExtendedStyle,(style|Native.ToolWindow|0x08000000)&~Native.AppWindow);
         };
         MouseLeftButtonUp+=(_,_)=>Close();
-        _timer.Tick+=Tick;Closed+=(_,_)=>{_timer.Stop();_timer.Tick-=Tick;};
+        _timer.Tick+=Tick;Closed+=(_,_)=>{_timer.Stop();_timer.Tick-=Tick;if(_started)_pet.EndScheduleAlert();};
     }
     public void ShowAt()
     {
         // Start invisible until native pixel placement is calculated, including negative monitor coordinates.
-        Opacity=0;Show();UpdateLayout();Place();Opacity=1;_timer.Start();
+        _screen=TargetScreen(_due.Alert.Strength,_pet);
+        _started=_pet.BeginScheduleAlert(_due,_screen.WorkingArea,Clock.Now);
+        if(!_started)throw new InvalidOperationException("No available notification pet.");
+        Opacity=0;Show();UpdateLayout();
+        Advance();_timer.Start();
     }
-    private System.Windows.Forms.Screen ScreenNow()=>TargetScreen(_due.Alert.Strength,_pet);
+    private System.Windows.Forms.Screen ScreenNow()=>_screen??TargetScreen(_due.Alert.Strength,_pet);
     private void Place()
     {
         if(!Native.GetWindowRect(_handle,out var r))return;
@@ -68,13 +76,27 @@ internal sealed class NotificationWindow : Window
         x=Math.Clamp(x,area.Left,Math.Max(area.Left,area.Right-width));y=Math.Clamp(y,area.Top,Math.Max(area.Top,area.Bottom-height));
         if(r.Left!=x || r.Top!=y)Native.SetWindowPos(_handle,IntPtr.Zero,x,y,0,0,Native.MoveFlags);
     }
+    private void Advance()
+    {
+        double now=Clock.Now;
+        if(!_pet.AdvanceScheduleAlert(now))return;
+        Place();
+        if(_shownAt==null)
+        {
+            _shownAt=now;Opacity=1;
+            if(_due.Alert.Sound && !_soundPlayed){_soundPlayed=true;System.Media.SystemSounds.Asterisk.Play();}
+        }
+        if(now-_shownAt.Value>=_seconds*1000)Close();
+    }
     private void Tick(object? sender,EventArgs e)
     {
-        double elapsed=Clock.Now-_start;
-        if(elapsed>=_seconds*1000){Close();return;}
-        var bounds=ScreenNow().Bounds;
-        if(!_valid() || DesktopWorld.CoversMonitor(DesktopWorld.FullscreenClient(Native.GetForegroundWindow()),new PixelRect(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom)))
-        {try{_fallback();}finally{Close();}return;}
-        Place();
+        try
+        {
+            var bounds=ScreenNow().Bounds;
+            if(!_valid() || !_pet.Alerting || DesktopWorld.CoversMonitor(DesktopWorld.FullscreenClient(Native.GetForegroundWindow()),new PixelRect(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom)))
+            {try{if(_shownAt==null)_fallback();}finally{Close();}return;}
+            Advance();
+        }
+        catch(Exception ex){ScheduleDiagnostics.Record("display",ex);try{if(_shownAt==null)_fallback();}finally{Close();}}
     }
 }

@@ -43,7 +43,7 @@ def timing(data):
     return durations, loops
 
 
-def convert(path, dest, width, height, columns):
+def convert(path, dest, width, height, columns, *, allow_transparent_start=False):
     if path.is_symlink() or path.stat().st_size > MAX_BYTES:
         raise ValueError("invalid source file or source exceeds 16 MiB")
     durations, loops = timing(path.read_bytes())
@@ -59,7 +59,7 @@ def convert(path, dest, width, height, columns):
             if im.info.get("duration") != duration:
                 raise ValueError(f"frame {i}: decoder and RIFF timing disagree")
             frame = im.convert("RGBA")
-            if not frame.getchannel("A").getbbox():
+            if not frame.getchannel("A").getbbox() and not (allow_transparent_start and i == 0):
                 raise ValueError(f"frame {i}: fully transparent")
             frames.append(frame)
     sheet = Image.new("RGBA", (columns * width,
@@ -116,7 +116,8 @@ def generate(root, output):
             if old and old["action"] != action:
                 raise ValueError(f"{pet}/{clip}: cannot change existing action")
             dest = output / pet / (clip + ".png")
-            durations, loops = convert(path, dest, 360, 360, 4)
+            durations, loops = convert(path, dest, 360, 360, 4,
+                                       allow_transparent_start=(clip == "jump" and action == "jump" and len(parts) == 2))
             entry = dict(old or {})
             entry.update(id=clip, action=action, source=path.name, sheet=dest.name,
                          frameCount=len(durations), durationsMs=durations, loopCount=loops)

@@ -92,6 +92,7 @@ internal sealed class PetManager : IDisposable
     public void UpdatePet(PetInstance pet,string name,int size,bool paused)
     {
         if(!_pets.Contains(pet))return;
+        pet.EndScheduleAlert();
         name=name.Trim();pet.Config.Name=name.Length==0?pet.Package.DisplayName:name[..Math.Min(40,name.Length)];
         pet.Config.Size=Math.Clamp(size,64,240);pet.Window.SetSize(pet.Config.Size);
         if(pet.Config.Paused!=paused)pet.SetPaused(paused,Clock.Now);
