@@ -16,6 +16,13 @@ internal sealed class NotificationWindow : Window
     private readonly DueAlert _due;
     private readonly PetInstance _pet;
     private readonly Func<bool> _valid;
+    private readonly Action _fallback;
+    private readonly System.Drawing.Point _monitorAnchor;
+    private readonly bool _legacyMotion;
+    internal static System.Windows.Forms.Screen TargetScreen(AlertStrength strength,PetInstance pet)
+        =>strength==AlertStrength.Normal
+        ? System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(pet.X+pet.W/2),(int)(pet.Y+pet.H/2)))
+        : System.Windows.Forms.Screen.FromHandle(Native.GetForegroundWindow());
     private readonly DispatcherTimer _timer=new(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(40)};
     private readonly Image _image=new(){Stretch=Stretch.Uniform};
     private readonly SpriteClip? _clip;
@@ -23,9 +30,11 @@ internal sealed class NotificationWindow : Window
     private readonly double _start=Clock.Now;
     private readonly int _seconds;
     private IntPtr _handle;
-    public NotificationWindow(DueAlert due,PetInstance pet,Func<bool> valid)
+    public NotificationWindow(DueAlert due,PetInstance pet,Func<bool> valid,Action fallback)
     {
-        _due=due;_pet=pet;_valid=valid;
+        _due=due;_pet=pet;_valid=valid;_fallback=fallback;
+        var bounds=TargetScreen(due.Alert.Strength,pet).Bounds;
+        _monitorAnchor=new System.Drawing.Point(bounds.Left+bounds.Width/2,bounds.Top+bounds.Height/2);
         _seconds=due.Alert.Strength switch{AlertStrength.Normal=>5,AlertStrength.Emphasis=>8,_=>10};
         WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;
         ShowInTaskbar=false;ShowActivated=false;Topmost=true;WindowStartupLocation=WindowStartupLocation.Manual;
@@ -43,7 +52,7 @@ internal sealed class NotificationWindow : Window
                 _clip=lib.Pick(lib.Actions.Contains(due.Alert.Action)?due.Alert.Action:"neutral");
                 _frames=_clip.Frames();_image.Source=_frames[0];
             }
-            else _image.Source=pet.Package.Preview;
+            else{_legacyMotion=true;_image.Source=pet.Package.Frame(Pose.Idle,0);}
             double size=Math.Min(360,Math.Max(96,pet.Config.Size*(due.Alert.Strength==AlertStrength.Focus?2.5:1.5)));
             _image.Width=size;_image.Height=size*pet.Package.Aspect;
             RenderOptions.SetBitmapScalingMode(_image,BitmapScalingMode.HighQuality);
@@ -66,11 +75,12 @@ internal sealed class NotificationWindow : Window
         // Start invisible until native pixel placement is calculated, including negative monitor coordinates.
         Opacity=0;Show();UpdateLayout();Place();Opacity=1;_timer.Start();
     }
+    private System.Windows.Forms.Screen ScreenNow()=>_due.Alert.Strength==AlertStrength.Normal?TargetScreen(AlertStrength.Normal,_pet):System.Windows.Forms.Screen.FromPoint(_monitorAnchor);
     private void Place()
     {
         if(!Native.GetWindowRect(_handle,out var r))return;
         int width=r.Right-r.Left,height=r.Bottom-r.Top;
-        var area=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(_pet.X+_pet.W/2),(int)(_pet.Y+_pet.H/2))).WorkingArea;
+        var area=ScreenNow().WorkingArea;
         var dpi=VisualTreeHelper.GetDpi(this);
         double maxW=area.Width/dpi.DpiScaleX,maxH=area.Height/dpi.DpiScaleY;
         if(Math.Abs(MaxWidth-maxW)>.5)MaxWidth=maxW;
@@ -85,8 +95,12 @@ internal sealed class NotificationWindow : Window
     private void Tick(object? sender,EventArgs e)
     {
         double elapsed=Clock.Now-_start;
-        if(elapsed>=_seconds*1000 || !_valid()){Close();return;}
+        if(elapsed>=_seconds*1000){Close();return;}
+        var bounds=ScreenNow().Bounds;
+        if(!_valid() || DesktopWorld.CoversMonitor(DesktopWorld.FullscreenClient(Native.GetForegroundWindow()),new PixelRect(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom)))
+        {try{_fallback();}finally{Close();}return;}
         if(_clip!=null && _frames!=null)_image.Source=_frames[_clip.IndexAt(elapsed%_clip.Duration,out _)];
+        else if(_legacyMotion){var spec=PetPackage.Spec(Pose.Idle);_image.Source=_pet.Package.Frame(Pose.Idle,(int)(elapsed%spec.DurationMs/spec.DurationMs*spec.Frames));}
         Place();
     }
 }

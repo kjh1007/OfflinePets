@@ -46,6 +46,12 @@ internal static class SelfTest
         var later=new PetSchedule{Range=true,Start=0,End=180,Days=4,Mode=ScheduleMode.Priority};
         check(ScheduleRules.Overlaps(s,later),"Overnight overlapping schedules detected");
         check(ScheduleRules.Active(new[]{s,later},id,monday.AddDays(1).AddHours(1))==later,"Latest start takes priority");
+        var json=System.Text.Json.JsonSerializer.Serialize(s);
+        var roundTrip=System.Text.Json.JsonSerializer.Deserialize<PetSchedule>(json)!;
+        ScheduleRules.Validate(roundTrip);
+        check(roundTrip.Id==s.Id && roundTrip.Alerts.Count==2 && roundTrip.AppliesTo(id),"Schedule settings round trip");
+        s.Enabled=false;
+        check(ScheduleRules.Active(new[]{s},id,monday.AddHours(23))==null && !System.Linq.Enumerable.Any(ScheduleRules.Due(new[]{s},monday,monday.AddDays(1))),"Disabled schedule ignored");
     }
 
     public static string Run()
@@ -149,6 +155,14 @@ internal static class SelfTest
             Check(!pet.Window.IsClosed && pet.Window.IsVisible,"External close leaves managed pet usable");
             pet.Hide();pet.Show();
             Check(pet.Window.IsVisible,"Managed pet can be shown again after shell close request");
+            var notice=new UI.NotificationWindow(new DueAlert(new PetSchedule(),new ScheduleAlert{Strength=AlertStrength.Focus},DateTime.Now,DateTime.Now),pet,()=>true,()=>{});
+            try
+            {
+                notice.ShowAt();
+                var hwnd=new System.Windows.Interop.WindowInteropHelper(notice).Handle;
+                Check(notice.IsVisible && (Native.GetWindowLong(hwnd,Native.ExtendedStyle)&0x08000000)!=0 && !notice.ShowInTaskbar,"Notification window shown without activation");
+            }
+            finally{notice.Close();}
             pet.Perform(Behavior.Wave,0);
             Check(pet.CurrentAction=="hi","Greeting command starts hi");
             double duration=pet.Package.Library!.Pick("hi").Duration;

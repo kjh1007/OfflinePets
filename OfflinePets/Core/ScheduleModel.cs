@@ -53,7 +53,7 @@ internal sealed class PetSchedule
 internal sealed record DueAlert(PetSchedule Schedule, ScheduleAlert Alert, DateTime At, DateTime EventAt)
 {
     public string Key => Schedule.Id + "/" + Alert.Id + "/" + EventAt.Ticks;
-    public string Text => Alert.Message.Replace("{name}",Schedule.Name)
+    public string Text => (string.IsNullOrWhiteSpace(Alert.Message)?Schedule.Name:Alert.Message).Replace("{name}",Schedule.Name)
         .Replace("{remaining}",Alert.MinutesBefore.ToString()).Replace("{time}",EventAt.ToString("HH:mm"));
 }
 internal static class ScheduleRules
@@ -116,7 +116,7 @@ internal static class ScheduleStore
         try
         {
             if(!File.Exists(PathName))return new();
-            if(new FileInfo(PathName).Length>1024*1024)throw new InvalidDataException("스케줄 파일 크기 초과");
+            if(new FileInfo(PathName).Length>4*1024*1024)throw new InvalidDataException("스케줄 파일 크기 초과");
             var list=JsonSerializer.Deserialize<List<PetSchedule>>(File.ReadAllBytes(PathName),Json)??throw new InvalidDataException();
             if(list.Count>100 || list.Any(s=>s==null) || list.Select(s=>s.Id).Distinct().Count()!=list.Count)throw new InvalidDataException();
             foreach(var s in list)ScheduleRules.Validate(s);
@@ -130,7 +130,9 @@ internal static class ScheduleStore
         foreach(var s in list)ScheduleRules.Validate(s);
         Directory.CreateDirectory(Settings.Root);
         var tmp=PathName+".tmp";
-        File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(list,Json));
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(list,Json);
+        if(bytes.Length>4*1024*1024)throw new InvalidDataException("스케줄 파일 크기 초과");
+        File.WriteAllBytes(tmp,bytes);
         File.Move(tmp,PathName,true);
     }
 }

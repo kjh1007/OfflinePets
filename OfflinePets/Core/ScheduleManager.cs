@@ -100,11 +100,11 @@ internal sealed class NotificationManager : IDisposable
             if(p==null){Fallback(d);continue;}
             try
             {
-                var screen=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(p.X+p.W/2),(int)(p.Y+p.H/2)));
+                var screen=NotificationWindow.TargetScreen(d.Alert.Strength,p);
                 var bounds=screen.Bounds;
                 if(DesktopWorld.CoversMonitor(DesktopWorld.FullscreenClient(Native.GetForegroundWindow()),new PixelRect(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom)))
                 {Fallback(d);continue;}
-                var window=new NotificationWindow(d,p,()=>!_pets.Settings.Hidden && _pets.Pets.Contains(p) && !p.Config.Paused && p.Window.IsVisible);
+                var window=new NotificationWindow(d,p,()=>!_pets.Settings.Hidden && _pets.Pets.Contains(p) && !p.Config.Paused && p.Window.IsVisible,()=>_fallback(d.Schedule.Name,d.Text));
                 _window=window;
                 window.Closed+=(_,_)=>{if(ReferenceEquals(_window,window))_window=null;System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(Next));};
                 window.ShowAt();
