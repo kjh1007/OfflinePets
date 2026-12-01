@@ -46,8 +46,7 @@ internal sealed class ScheduleWindow : Window
         right.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(8),Padding=new Thickness(15),Child=scroll});
         Grid.SetColumn(right,1);root.Children.Add(right);Content=root;
         Closing+=(_,e)=>{if(!CanDiscard())e.Cancel=true;};
-        RefreshList(null);
-        if(_manager.Items.Count==0)NewDraft();else Load(_manager.Items[0]);
+        if(_manager.Items.Count==0)NewDraft();else{RefreshList(_manager.Items[0].Id);Load(_manager.Items[0]);}
     }
     private static Button Button(string text,Action click)
     {

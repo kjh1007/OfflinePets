@@ -20,6 +20,7 @@ internal sealed class PetInstance
     internal string? CurrentAction => _clip?.Action;
     private string? _scheduleAction;
     private ScheduleMode _scheduleMode;
+    private double _manualUntil;
     internal void SetScheduleBehavior(string? action,ScheduleMode mode)
     {
         if(Config.Paused || Package.Library is not { } lib || action==null || !lib.Actions.Contains(action))
@@ -28,9 +29,9 @@ internal sealed class PetInstance
     }
     internal bool TryScheduleAlert(string action)
     {
-        if(_drag || _throwing || _crossing!=null || Config.Paused || _behavior is Behavior.Fall or Behavior.Jump ||
+        if(Clock.Now<_manualUntil || _drag || _throwing || _crossing!=null || Config.Paused || _behavior is Behavior.Fall or Behavior.Jump ||
             Package.Library is not { } lib)return false;
-        PlayAction(lib.Actions.Contains(action)?action:"neutral",Clock.Now);return true;
+        PlayAction(lib.Actions.Contains(action)?action:"neutral",Clock.Now,automatic:true);return true;
     }
     internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh", "sorry", "eat", "work", "shock" };
     private readonly DesktopWorld _world;
@@ -97,7 +98,7 @@ internal sealed class PetInstance
         return distance;
     }
     public bool Moving => !_drag && !Config.Paused && (_behavior is Behavior.Roam or Behavior.Jump or Behavior.Fall);
-    public bool CanGreet(double now) => _scheduleMode!=ScheduleMode.Fixed && !_drag && !Config.Paused && now>=_greetAfter && (_behavior is Behavior.Rest or Behavior.Roam or Behavior.Wait);
+    public bool CanGreet(double now) => _scheduleMode!=ScheduleMode.Fixed && !_drag && !Config.Paused && now>=_manualUntil && now>=_greetAfter && (_behavior is Behavior.Rest or Behavior.Roam or Behavior.Wait);
     public PetInstance(PetConfig config,PetPackage package,DesktopWorld world,bool topmost,double now,int index,Action<PetInstance> onMenu,Action changed,Action wake)
     {
         _world=world;Config=config;Package=package;Window=new(config.Size,topmost,package.Aspect);
@@ -105,7 +106,7 @@ internal sealed class PetInstance
         W=config.Size;H=config.Size*package.Aspect;
         Window.SetFrame(package.Preview);
         Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!_drag && !_throwing && _crossing==null){Clamp(world);ApplyPosition();}wake();}};
-        Window.Clicked=()=>{if(!Config.Paused){Perform(Behavior.Wave,now:Clock.Now);wake();}};
+        Window.Clicked=()=>{if(!Config.Paused){Perform(Behavior.Wave,now:Clock.Now,manual:true);wake();}};
         Window.DragStarted=()=>{_crossing=null;_platform=null;ContactWindow=IntPtr.Zero;_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
         Window.DragMoved=(x,y)=>{X=x;Y=y;ApplyPosition();};
         Window.DragEnded=velocity=>
@@ -158,7 +159,7 @@ internal sealed class PetInstance
         if(Window.MovePixels(x,y)){_lastX=x;_lastY=y;}
     }
     private void SetPose(Pose pose,double now){if(_pose!=pose){_pose=pose;if(_clip==null)_poseStart=now;}}
-    public void Perform(Behavior b,double now)
+    public void Perform(Behavior b,double now,bool manual=false)
     {
         if(_drag)return;
         CancelCrossing();
@@ -203,6 +204,7 @@ internal sealed class PetInstance
             if (b == Behavior.Fall) _poseStart -= clip.AirborneOffsetMs;
             _until = b == Behavior.Wave ? now + clip.Duration : Math.Max(_until, now + clip.Duration);
         }
+        if(manual)_manualUntil=_until;
         Render(now);
     }
     private void StartClip(SpriteClip clip, double now)
@@ -214,7 +216,7 @@ internal sealed class PetInstance
     internal static double ActionDuration(SpriteClip clip) => clip.Action == "work"
         ? (double)clip.Duration * Math.Max(1, Math.Round(2000.0 / clip.Duration, MidpointRounding.AwayFromZero))
         : clip.Duration;
-    public void PlayAction(string action, double now)
+    public void PlayAction(string action, double now,bool automatic=false)
     {
         if (_drag || _throwing || Config.Paused || Package.Library is not { } library) return;
         if (action != "neutral" && Array.IndexOf(IdleEmotions, action) < 0) return;
@@ -223,6 +225,7 @@ internal sealed class PetInstance
         _behavior = action == "neutral" ? Behavior.Rest : Behavior.Play;
         StartClip(clip, now);
         _until = now + ActionDuration(clip);
+        if(!automatic)_manualUntil=_until;
         Render(now);
     }
     private void Fall(double now){Perform(Behavior.Fall,now);}
@@ -244,11 +247,11 @@ internal sealed class PetInstance
     {
         int n=Random.Shared.Next(100);
         if (_scheduleAction!=null && (_scheduleMode==ScheduleMode.Fixed || (_scheduleMode==ScheduleMode.Priority && n<65)))
-        { PlayAction(_scheduleAction,now);return; }
+        { PlayAction(_scheduleAction,now,automatic:true);return; }
         if (Package.Library != null)
         {
             if (_behavior != Behavior.Rest) Perform(Behavior.Rest,now);
-            else if (n < 25) PlayAction(IdleEmotions[Random.Shared.Next(IdleEmotions.Length)],now);
+            else if (n < 25) PlayAction(IdleEmotions[Random.Shared.Next(IdleEmotions.Length)],now,automatic:true);
             else Perform(n < 55 ? Behavior.Roam : Behavior.Rest,now);
             return;
         }
@@ -369,9 +372,9 @@ internal sealed class PetInstance
             bool walking = !_drag && _behavior == Behavior.Roam;
             bool facesRight = Package.Library!.Id == "maltese";
             Window.SetMirrored(walking && ((_direction > 0) != facesRight));
-            double elapsed = now - _poseStart;
-            if (_clip.Action == "work") elapsed = Math.Max(0, elapsed) % _clip.Duration;
-            int i = _clip.PlaybackIndex(elapsed, out double next, walking);
+            double clipElapsed = now - _poseStart;
+            if (_clip.Action == "work") clipElapsed = Math.Max(0, clipElapsed) % _clip.Duration;
+            int i = _clip.PlaybackIndex(clipElapsed, out double next, walking);
             Window.SetFrame(_clipFrames[i]);
             return next;
         }

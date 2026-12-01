@@ -70,18 +70,21 @@ internal sealed class NotificationWindow : Window
         if(!Native.GetWindowRect(_handle,out var r))return;
         int width=r.Right-r.Left,height=r.Bottom-r.Top;
         var area=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(_pet.X+_pet.W/2),(int)(_pet.Y+_pet.H/2))).WorkingArea;
+        var dpi=VisualTreeHelper.GetDpi(this);
+        double maxW=area.Width/dpi.DpiScaleX,maxH=area.Height/dpi.DpiScaleY;
+        if(Math.Abs(MaxWidth-maxW)>.5){MaxWidth=maxW;MaxHeight=maxH;}
         int x,y;
         if(_due.Alert.Strength==AlertStrength.Focus){x=area.Left+(area.Width-width)/2;y=area.Top+(area.Height-height)/2;}
         else if(_due.Alert.Strength==AlertStrength.Emphasis){x=area.Right-width-16;y=area.Bottom-height-16;}
         else{x=(int)(_pet.X+(_pet.W-width)/2);y=(int)_pet.Y-height-6;if(y<area.Top)y=(int)(_pet.Y+_pet.H+6);}
         x=Math.Clamp(x,area.Left,Math.Max(area.Left,area.Right-width));y=Math.Clamp(y,area.Top,Math.Max(area.Top,area.Bottom-height));
-        Native.SetWindowPos(_handle,IntPtr.Zero,x,y,0,0,Native.MoveFlags);
+        if(r.Left!=x || r.Top!=y)Native.SetWindowPos(_handle,IntPtr.Zero,x,y,0,0,Native.MoveFlags);
     }
     private void Tick(object? sender,EventArgs e)
     {
         double elapsed=Clock.Now-_start;
         if(elapsed>=_seconds*1000 || !_valid()){Close();return;}
         if(_clip!=null && _frames!=null)_image.Source=_frames[_clip.IndexAt(elapsed%_clip.Duration,out _)];
-        if(_due.Alert.Strength==AlertStrength.Normal)Place();
+        Place();
     }
 }
