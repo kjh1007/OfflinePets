@@ -7,6 +7,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using OfflinePets.Core;
+using Clock = OfflinePets.Core.Clock;
 
 namespace OfflinePets.UI;
 
@@ -72,7 +73,8 @@ internal sealed class NotificationWindow : Window
         var area=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(_pet.X+_pet.W/2),(int)(_pet.Y+_pet.H/2))).WorkingArea;
         var dpi=VisualTreeHelper.GetDpi(this);
         double maxW=area.Width/dpi.DpiScaleX,maxH=area.Height/dpi.DpiScaleY;
-        if(Math.Abs(MaxWidth-maxW)>.5){MaxWidth=maxW;MaxHeight=maxH;}
+        if(Math.Abs(MaxWidth-maxW)>.5)MaxWidth=maxW;
+        if(Math.Abs(MaxHeight-maxH)>.5)MaxHeight=maxH;
         int x,y;
         if(_due.Alert.Strength==AlertStrength.Focus){x=area.Left+(area.Width-width)/2;y=area.Top+(area.Height-height)/2;}
         else if(_due.Alert.Strength==AlertStrength.Emphasis){x=area.Right-width-16;y=area.Bottom-height-16;}

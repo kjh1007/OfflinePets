@@ -120,7 +120,7 @@ internal sealed class NotificationManager : IDisposable
             }
         }
     }
-    private void Fallback(DueAlert d){_fallback(d.Schedule.Name,d.Text);}
+    private void Fallback(DueAlert d){_fallback(d.Schedule.Name,d.Text);if(d.Alert.Sound)System.Media.SystemSounds.Asterisk.Play();}
     public void ClearPending(){_queue.Clear();var w=_window;_window=null;w?.Close();}
     public void Dispose(){_disposed=true;ClearPending();}
 }
