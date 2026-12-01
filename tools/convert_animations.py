@@ -43,7 +43,7 @@ def timing(data):
     return durations, loops
 
 
-def convert(path, dest, width, height, columns):
+def convert(path, dest, width, height, columns, *, allow_transparent_start=False):
     if path.is_symlink() or path.stat().st_size > MAX_BYTES:
         raise ValueError("invalid source file or source exceeds 16 MiB")
     durations, loops = timing(path.read_bytes())
@@ -59,7 +59,7 @@ def convert(path, dest, width, height, columns):
             if im.info.get("duration") != duration:
                 raise ValueError(f"frame {i}: decoder and RIFF timing disagree")
             frame = im.convert("RGBA")
-            if not frame.getchannel("A").getbbox():
+            if not frame.getchannel("A").getbbox() and not (allow_transparent_start and i == 0):
                 raise ValueError(f"frame {i}: fully transparent")
             frames.append(frame)
     sheet = Image.new("RGBA", (columns * width,
@@ -76,6 +76,34 @@ def convert(path, dest, width, height, columns):
             if verify.crop((x, y, x + width, y + height)).tobytes() != frame.tobytes():
                 raise ValueError(f"frame {i}: PNG pixels do not match WebP")
     return durations, loops
+
+
+def jump_anchors(sheet_path, count):
+    # Body-center estimate: ignore transparent pixels and saturated yellow effect lines.
+    anchors = []
+    with Image.open(sheet_path) as sheet:
+        for i in range(count):
+            x, y = i % 4 * 360, i // 4 * 360
+            frame = sheet.crop((x, y, x + 360, y + 360))
+            pixels = frame.load()
+            left, top, right, bottom = 360, 360, -1, -1
+            for row in range(360):
+                for col in range(360):
+                    r, g, b, a = pixels[col, row]
+                    if a < 128 or (r > 190 and g > 135 and b < 100 and r - b > 100):
+                        continue
+                    left, top = min(left, col), min(top, row)
+                    right, bottom = max(right, col), max(bottom, row)
+            anchors.append(None if right < 0 else [round((left + right + 1) / 720, 6),
+                                                    round((top + bottom + 1) / 720, 6)])
+    first = next((a for a in anchors if a is not None), [0.5, 0.5])
+    previous = first
+    for i, anchor in enumerate(anchors):
+        if anchor is None:
+            anchors[i] = previous
+        else:
+            previous = anchor
+    return anchors
 
 
 def generate(root, output):
@@ -116,10 +144,14 @@ def generate(root, output):
             if old and old["action"] != action:
                 raise ValueError(f"{pet}/{clip}: cannot change existing action")
             dest = output / pet / (clip + ".png")
-            durations, loops = convert(path, dest, 360, 360, 4)
+            durations, loops = convert(path, dest, 360, 360, 4,
+                                       allow_transparent_start=(clip == "jump" and action == "jump" and len(parts) == 2))
             entry = dict(old or {})
             entry.update(id=clip, action=action, source=path.name, sheet=dest.name,
                          frameCount=len(durations), durationsMs=durations, loopCount=loops)
+            if clip == "jump" and action == "jump":
+                entry["jumpAnchors"] = jump_anchors(dest, len(durations))
+                print(f"{pet}/jump body anchors: {entry['jumpAnchors']}")
             if "airborneLoopStart" in entry and not 0 <= entry["airborneLoopStart"] < len(durations):
                 raise ValueError(f"{pet}/{clip}: invalid airborne loop index")
             stationary = entry.get("stationaryFrames", [])

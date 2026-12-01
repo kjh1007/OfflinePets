@@ -9,7 +9,7 @@ namespace OfflinePets.Core;
 internal sealed class ScheduleManager : IDisposable
 {
     private readonly PetManager _pets;
-    private readonly DispatcherTimer _timer=new(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(1)};
+    private readonly DispatcherTimer _timer=new(DispatcherPriority.Normal){Interval=TimeSpan.FromSeconds(1)};
     private readonly NotificationManager _notifications;
     private DateTime _last=DateTime.Now;
     private readonly Dictionary<string,DateTime> _fired=new();
@@ -28,7 +28,6 @@ internal sealed class ScheduleManager : IDisposable
     {
         ScheduleStore.Save(items);
         Items=items;
-        _last=DateTime.Now;
         _notifications.ClearPending();
         Refresh();
     }
@@ -43,8 +42,8 @@ internal sealed class ScheduleManager : IDisposable
     {
         foreach(var pet in _pets.Pets)
         {
-            var s=ScheduleRules.Active(Items,pet.Config.InstanceId,now);
-            pet.SetScheduleBehavior(s?.Action,s?.Mode??ScheduleMode.General);
+            try{var s=ScheduleRules.Active(Items,pet.Config.InstanceId,now);pet.SetScheduleBehavior(s?.Action,s?.Mode??ScheduleMode.General);}
+            catch(Exception ex){ScheduleDiagnostics.Record("apply",ex);}
         }
     }
     private void Tick(object? sender,EventArgs e)
@@ -56,10 +55,11 @@ internal sealed class ScheduleManager : IDisposable
             // Skip old notifications after sleep or clock jumps; preserve the last minute.
             var from=_last<now.AddMinutes(-1)?now.AddMinutes(-1):_last;
             foreach(var d in ScheduleRules.Due(Items,from,now).OrderBy(x=>x.At).ThenBy(x=>x.Key))
-                if(_fired.TryAdd(d.Key,now))_notifications.Enqueue(d);
+                if(_fired.TryAdd(d.Key,now))
+                    try{_notifications.Enqueue(d);}catch(Exception ex){ScheduleDiagnostics.Record("enqueue",ex);}
             foreach(var key in _fired.Where(x=>x.Value<now.AddDays(-9)).Select(x=>x.Key).ToArray())_fired.Remove(key);
         }
-        catch(Exception ex){System.Diagnostics.Trace.TraceWarning("Schedule: "+ex.Message);}
+        catch(Exception ex){ScheduleDiagnostics.Record("tick",ex);}
         finally{_last=now;}
     }
     public void Dispose()
@@ -77,7 +77,7 @@ internal sealed class NotificationManager : IDisposable
     private NotificationWindow? _window;
     private bool _disposed;
     public NotificationManager(PetManager pets,Action<string,string> fallback){_pets=pets;_fallback=fallback;}
-    private PetInstance[] Eligible()=>_pets.Settings.Hidden?Array.Empty<PetInstance>():_pets.Pets.Where(p=>!p.Config.Paused && p.Window.IsVisible).ToArray();
+    private PetInstance[] Eligible()=>_pets.Settings.Hidden?Array.Empty<PetInstance>():_pets.Pets.Where(p=>p.CanScheduleAlert && p.Window.IsVisible).ToArray();
     public void Enqueue(DueAlert due)
     {
         var eligible=Eligible();
@@ -104,23 +104,39 @@ internal sealed class NotificationManager : IDisposable
                 var bounds=screen.Bounds;
                 if(DesktopWorld.CoversMonitor(DesktopWorld.FullscreenClient(Native.GetForegroundWindow()),new PixelRect(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom)))
                 {Fallback(d);continue;}
-                var window=new NotificationWindow(d,p,()=>!_pets.Settings.Hidden && _pets.Pets.Contains(p) && !p.Config.Paused && p.Window.IsVisible,()=>_fallback(d.Schedule.Name,d.Text));
+                var window=new NotificationWindow(d,p,()=>!_pets.Settings.Hidden && _pets.Pets.Contains(p) && !p.Config.Paused && p.Window.IsVisible,()=>Fallback(d));
                 _window=window;
                 window.Closed+=(_,_)=>{if(ReferenceEquals(_window,window))_window=null;System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(Next));};
                 window.ShowAt();
-                if(d.Alert.Sound)System.Media.SystemSounds.Asterisk.Play();
-                if(p.TryScheduleAlert(d.Alert.Action))_pets.Wake();
+                _pets.Wake();
                 return;
             }
             catch(Exception ex)
             {
-                System.Diagnostics.Trace.TraceWarning(ex.Message);
+                ScheduleDiagnostics.Record("notification",ex);
                 var failed=_window;_window=null;try{failed?.Close();}catch{}
                 Fallback(d);
             }
         }
     }
-    private void Fallback(DueAlert d){_fallback(d.Schedule.Name,d.Text);if(d.Alert.Sound)System.Media.SystemSounds.Asterisk.Play();}
+    private void Fallback(DueAlert d){try{_fallback(d.Schedule.Name,d.Text);if(d.Alert.Sound)System.Media.SystemSounds.Asterisk.Play();}catch(Exception ex){ScheduleDiagnostics.Record("fallback",ex);}}
     public void ClearPending(){_queue.Clear();var w=_window;_window=null;w?.Close();}
     public void Dispose(){_disposed=true;ClearPending();}
+}
+
+internal static class ScheduleDiagnostics
+{
+    internal static void Record(string stage,Exception ex)
+    {
+        System.Diagnostics.Trace.TraceWarning("Schedule "+stage+": "+ex.Message);
+        try
+        {
+            var path=System.IO.Path.Combine(Settings.Root,"schedule-errors.log");
+            System.IO.Directory.CreateDirectory(Settings.Root);
+            if(System.IO.File.Exists(path) && new System.IO.FileInfo(path).Length>256*1024)
+                System.IO.File.Move(path,path+".old",true);
+            System.IO.File.AppendAllText(path,DateTime.Now.ToString("O")+" "+stage+" "+ex.GetType().Name+": "+ex.Message+Environment.NewLine);
+        }
+        catch{}
+    }
 }

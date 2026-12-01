@@ -46,7 +46,7 @@ internal sealed class ScheduleWindow : Window
         right.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(8),Padding=new Thickness(15),Child=scroll});
         Grid.SetColumn(right,1);root.Children.Add(right);Content=root;
         Closing+=(_,e)=>{if(!CanDiscard())e.Cancel=true;};
-        if(_manager.Items.Count==0)NewDraft();else{RefreshList(_manager.Items[0].Id);Load(_manager.Items[0]);}
+        NewDraft();
     }
     private static Button Button(string text,Action click)
     {
@@ -177,7 +177,7 @@ internal sealed class ScheduleWindow : Window
             var offset=TextField(a.MinutesBefore.ToString(CultureInfo.InvariantCulture),max:5);
             panel.Children.Add(Caption("몇 분 전 (0~10080)"));panel.Children.Add(offset);_offsets.Add((a,offset));
             panel.Children.Add(Choose(new[]{new Choice<AlertStrength>(AlertStrength.Normal,"일반 · 말풍선"),
-                new Choice<AlertStrength>(AlertStrength.Emphasis,"강조 · 구름형 말풍선"),new Choice<AlertStrength>(AlertStrength.Focus,"집중 · 큰 말풍선")},a.Strength,v=>a.Strength=v));
+                new Choice<AlertStrength>(AlertStrength.Emphasis,"강조 · 우측 하단 확대"),new Choice<AlertStrength>(AlertStrength.Focus,"집중 · 화면 중앙 확대")},a.Strength,v=>a.Strength=v));
             panel.Children.Add(Actions(a.Action,v=>a.Action=v));
             panel.Children.Add(TextField(a.Message,v=>a.Message=v));
             panel.Children.Add(Toggle("알림음 사용",a.Sound,v=>a.Sound=v));

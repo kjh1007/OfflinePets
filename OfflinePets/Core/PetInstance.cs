@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Linq;
 using System.Windows.Media.Imaging;
 using OfflinePets.UI;
 
@@ -27,11 +28,140 @@ internal sealed class PetInstance
         { _scheduleAction=null;_scheduleMode=ScheduleMode.General;return; }
         _scheduleAction=action;_scheduleMode=mode;
     }
-    internal bool TryScheduleAlert(string action)
+    // Notification owns this pet temporarily; normal physics and greetings must not compete.
+    private AlertMotion? _alertMotion;
+    private sealed record AlertMotion(double X,double Y,double W,double H,int Size,int Direction,
+        double TargetX,double TargetY,int TargetSize,double Start,double Travel,SpriteClip? Jump,BitmapSource[]? Frames,
+        System.Drawing.Rectangle Area,string Action);
+    internal bool Alerting => _alertMotion!=null;
+    internal bool CanScheduleAlert => !Alerting && !Config.Paused && !_drag && !_throwing && !Window.IsMouseCaptured && Window.ContextMenu?.IsOpen!=true && Clock.Now>=_manualUntil;
+    private (double X,double Y,double W,double H,int Size,double Start)? _alertReturn;
+    internal static double AlertTravel(SpriteClip? jump) => jump!=null && jump.FrameEnds.Length>1 ? jump.FrameEnds[^2] : 450;
+    // Snap sub-microsecond floating point residue at an exact simulated deadline.
+    internal static double AlertProgress(double elapsed,double duration)=>elapsed>=duration-1e-6?1:Math.Clamp(elapsed/duration,0,1);
+    internal static double AlertArc(double p,double height)=>4*height*p*(1-p);
+    internal bool BeginScheduleAlert(DueAlert due,System.Drawing.Rectangle area,double now)
     {
-        if(Clock.Now<_manualUntil || _drag || _throwing || _crossing!=null || Config.Paused || _behavior is Behavior.Fall or Behavior.Jump ||
-            Package.Library is not { } lib)return false;
-        PlayAction(lib.Actions.Contains(action)?action:"neutral",Clock.Now,automatic:true);return true;
+        if(!CanScheduleAlert)return false;
+        var lib=Package.Library;
+        SpriteClip? jump=due.Alert.Strength==AlertStrength.Normal?null:lib?.Actions["jump"].FirstOrDefault();
+        var frames=jump?.Frames();
+        bool move=due.Alert.Strength!=AlertStrength.Normal;
+        int size=move?Math.Clamp((int)Math.Round(Config.Size*(due.Alert.Strength==AlertStrength.Emphasis?1.5:2.5)),96,360):Config.Size;
+        double scale=W/Config.Size, aspect=Package.Aspect;
+        if(move)size=Math.Max(1,Math.Min(size,(int)Math.Floor(Math.Min(area.Width/scale,area.Height/(scale*aspect)))));
+        double tw=size*scale,th=tw*aspect;
+        double tx=move?(due.Alert.Strength==AlertStrength.Emphasis?area.Right-tw:area.Left+(area.Width-tw)/2):X;
+        double ty=move?(due.Alert.Strength==AlertStrength.Emphasis?area.Bottom-th:area.Top+(area.Height-th)/2):Y;
+        string action=lib!=null && !lib.Actions.Contains(due.Alert.Action)?"neutral":due.Alert.Action;
+        _alertMotion=new(X,Y,W,H,Config.Size,_direction,tx,ty,size,now,move?AlertTravel(jump):0,jump,frames,area,action);
+        _alertReturn=null;
+        _crossing=null;_platform=null;ContactWindow=IntPtr.Zero;_vy=0;
+        Window.IsHitTestVisible=false;
+        return true;
+    }
+    internal bool AdvanceScheduleAlert(double now)
+    {
+        if(_alertMotion is not { } a)return false;
+        double elapsed=Math.Max(0,now-a.Start);
+        double p=a.Travel==0?1:AlertProgress(elapsed,a.Travel);
+        int jumpIndex=-1;
+        bool mirrored=false;
+        if(a.Jump!=null && a.Frames!=null && elapsed<a.Jump.Duration)
+        {
+            jumpIndex=a.Jump.IndexAt(elapsed,out _);
+            var anchors=a.Jump.JumpAnchors;
+            bool facesRight=anchors!=null && Math.Abs(anchors[^1].X-anchors[1].X)>.02
+                ?anchors[^1].X>anchors[1].X:Package.Library!.Id=="maltese";
+            mirrored=(a.TargetX>=a.X)!=facesRight;
+        }
+        if(a.Travel>0)
+        {
+            double height=Math.Min(Math.Abs(a.TargetX-a.X)*.22+Math.Abs(a.TargetY-a.Y)*.12,Math.Max(0,Math.Min(a.Y,a.TargetY)-a.Area.Top));
+            int size=(int)Math.Round(a.Size+(a.TargetSize-a.Size)*p);
+            SetAlertSize(size);
+            double tw=a.TargetSize*W/size,th=a.TargetSize*H/size;
+            double tx=a.TargetX,ty=a.TargetY;
+            // Re-evaluate the final rectangle using the current monitor's DPI.
+            tx=a.TargetX+a.TargetSize*a.W/a.Size>=a.Area.Right-.5?a.Area.Right-tw:a.Area.Left+(a.Area.Width-tw)/2;
+            ty=a.TargetY+a.TargetSize*a.H/a.Size>=a.Area.Bottom-.5?a.Area.Bottom-th:a.Area.Top+(a.Area.Height-th)/2;
+            double cx=a.X+a.W/2+(tx+tw/2-a.X-a.W/2)*p;
+            double cy=a.Y+a.H/2+(ty+th/2-a.Y-a.H/2)*p-AlertArc(p,height);
+            double ax=.5,ay=.5;
+            if(jumpIndex>0 && a.Jump?.JumpAnchors is { } body)
+            {
+                var anchor=body[jumpIndex];
+                // Fade correction at both endpoints so the normal sprite remains continuous.
+                double weight=Math.Min(1,Math.Min(p*8,(1-p)*8));
+                ax+=( (mirrored?1-anchor.X:anchor.X)-.5)*weight;
+                ay+=(anchor.Y-.5)*weight;
+            }
+            X=cx-W*ax;Y=cy-H*ay;
+            if(p>=1){X=tx;Y=ty;X=Math.Clamp(X,a.Area.Left,Math.Max(a.Area.Left,a.Area.Right-W));Y=Math.Clamp(Y,a.Area.Top,Math.Max(a.Area.Top,a.Area.Bottom-H));}
+            else Clamp(_world);
+            ApplyPosition();
+        }
+        if(jumpIndex>=0)
+        {
+            if(jumpIndex>0){Window.SetMirrored(mirrored);Window.SetFrame(a.Frames![jumpIndex]);}
+        }
+        else
+        {
+            if(_clip?.Action!=a.Action || _poseStart<a.Start)
+            {
+                if(Package.Library is { } lib)
+                {
+                    var action=lib.Actions.Contains(a.Action)?a.Action:"neutral";
+                    StartClip(lib.Pick(action),now);_behavior=Behavior.Play;
+                }
+                else{_pose=Pose.Wave;_poseStart=now;_behavior=Behavior.Wave;}
+            }
+            Render(now);
+        }
+        return p>=1;
+    }
+    private void SetAlertSize(int size)
+    {
+        if(Math.Abs(Window.Width-size)>.1)Window.SetSize(size);
+        var dpi=System.Windows.Media.VisualTreeHelper.GetDpi(Window);
+        W=size*dpi.DpiScaleX;H=size*Package.Aspect*dpi.DpiScaleY;
+    }
+    internal void BeginScheduleReturn(double now)
+    {
+        if(_alertMotion is not { } a || _alertReturn!=null)return;
+        if(a.Travel==0){EndScheduleAlert();return;}
+        _alertReturn=(X,Y,W,H,(int)Math.Round(Window.Width),now);
+        if(Package.Library is { } lib)StartClip(lib.Pick("neutral"),now);
+    }
+    internal bool AdvanceScheduleReturn(double now)
+    {
+        if(_alertMotion is not { } a || _alertReturn is not { } r)return true;
+        double p=AlertProgress(now-r.Start,450);
+        double eased=p*p*(3-2*p);
+        SetAlertSize((int)Math.Round(r.Size+(Config.Size-r.Size)*eased));
+        X=r.X+r.W/2+(a.X+a.W/2-r.X-r.W/2)*eased-W/2;
+        Y=r.Y+r.H/2+(a.Y+a.H/2-r.Y-r.H/2)*eased-H/2;
+        Clamp(_world);ApplyPosition();Render(now);
+        if(p<1)return false;
+        EndScheduleAlert();return true;
+    }
+    internal void EndScheduleAlert()
+    {
+        if(_alertMotion is not { } a)return;
+        _alertReturn=null;
+        try
+        {
+            if(Window.IsClosed)return;
+            // Leave the alert reservation active during synchronous WPF size/layout events.
+            // Otherwise MetricsChanged can clamp against a transient enlarged HWND.
+            Window.SetSize(Config.Size);
+            Window.UpdateLayout();
+            W=a.W*Config.Size/a.Size;H=a.H*Config.Size/a.Size;
+            X=a.X;Y=a.Y;_direction=a.Direction;_lastX=int.MinValue;
+            Clamp(_world);ApplyPosition();
+        }
+        finally{_alertMotion=null;Window.IsHitTestVisible=true;}
+        Perform(Behavior.Rest,Clock.Now);
     }
     internal static readonly string[] IdleEmotions = { "cry", "dance", "fury", "happy", "love", "health", "house", "laugh", "sorry", "eat", "work", "shock" };
     private readonly DesktopWorld _world;
@@ -97,15 +227,15 @@ internal sealed class PetInstance
         velocity += acceleration * dt;
         return distance;
     }
-    public bool Moving => !_drag && !Config.Paused && (_behavior is Behavior.Roam or Behavior.Jump or Behavior.Fall);
-    public bool CanGreet(double now) => _scheduleMode!=ScheduleMode.Fixed && !_drag && !Config.Paused && now>=_manualUntil && now>=_greetAfter && (_behavior is Behavior.Rest or Behavior.Roam or Behavior.Wait);
+    public bool Moving => !Alerting && !_drag && !Config.Paused && (_behavior is Behavior.Roam or Behavior.Jump or Behavior.Fall);
+    public bool CanGreet(double now) => !Alerting && _scheduleMode!=ScheduleMode.Fixed && !_drag && !Config.Paused && now>=_manualUntil && now>=_greetAfter && (_behavior is Behavior.Rest or Behavior.Roam or Behavior.Wait);
     public PetInstance(PetConfig config,PetPackage package,DesktopWorld world,bool topmost,double now,int index,Action<PetInstance> onMenu,Action changed,Action wake)
     {
         _world=world;Config=config;Package=package;Window=new(config.Size,topmost,package.Aspect);
         Window.Closing += KeepManagedWindowOpen;
         W=config.Size;H=config.Size*package.Aspect;
         Window.SetFrame(package.Preview);
-        Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!_drag && !_throwing && _crossing==null){Clamp(world);ApplyPosition();}wake();}};
+        Window.MetricsChanged=()=>{RefreshMetrics();if(!_initializing){if(!Alerting && !_drag && !_throwing && _crossing==null){Clamp(world);ApplyPosition();}wake();}};
         Window.Clicked=()=>{if(!Config.Paused){Perform(Behavior.Wave,now:Clock.Now,manual:true);wake();}};
         Window.DragStarted=()=>{_crossing=null;_platform=null;ContactWindow=IntPtr.Zero;_drag=true;_vy=0;if(!Config.Paused){SetPose(Pose.Idle,Clock.Now);if(Package.Library is { } library) StartClip(library.Pick("drag"),Clock.Now);Render(Clock.Now);}wake();};
         Window.DragMoved=(x,y)=>{X=x;Y=y;ApplyPosition();};
@@ -148,8 +278,8 @@ internal sealed class PetInstance
         X=Math.Clamp(X,m.Left,Math.Max(m.Left,m.Right-W));Y=Math.Clamp(Y,m.Top,Math.Max(m.Top,m.Bottom-H));
     }
     public void Show(){if(!Window.IsVisible){Window.Show();RefreshMetrics();_lastX=int.MinValue;ApplyPosition();}}
-    public void Hide(){if(Window.IsVisible)Window.Hide();}
-    public void SavePosition(){Config.X=(int)Math.Round(X);Config.Y=(int)Math.Round(Y);}
+    public void Hide(){EndScheduleAlert();if(Window.IsVisible)Window.Hide();}
+    public void SavePosition(){Config.X=(int)Math.Round(_alertMotion?.X??X);Config.Y=(int)Math.Round(_alertMotion?.Y??Y);}
     public void ApplyPosition()
     {
         int x=(int)Math.Round(X),y=(int)Math.Round(Y);
@@ -161,7 +291,7 @@ internal sealed class PetInstance
     private void SetPose(Pose pose,double now){if(_pose!=pose){_pose=pose;if(_clip==null)_poseStart=now;}}
     public void Perform(Behavior b,double now,bool manual=false)
     {
-        if(_drag)return;
+        if(_drag || Alerting)return;
         CancelCrossing();
         if (b is Behavior.Jump or Behavior.Fall) _platform=null;
         _throwing=false;_sliding=false;_behavior=b;_physicsAt=now;_poseStart=now;_vy=0;_ignorePlatforms=false;
@@ -218,7 +348,7 @@ internal sealed class PetInstance
         : clip.Duration;
     public void PlayAction(string action, double now,bool automatic=false)
     {
-        if (_drag || _throwing || Config.Paused || Package.Library is not { } library) return;
+        if (Alerting || _drag || _throwing || Config.Paused || Package.Library is not { } library) return;
         if (action != "neutral" && Array.IndexOf(IdleEmotions, action) < 0) return;
         CancelCrossing();
         var clip = library.Pick(action);
@@ -236,6 +366,7 @@ internal sealed class PetInstance
     }
     public void DropThrough(double now)
     {
+        if(Alerting)return;
         var work = _world.Monitor(X+W/2,Y+H/2).Work;
         if (Y+H >= work.Bottom-1) return;
         Fall(now);
@@ -257,13 +388,13 @@ internal sealed class PetInstance
         }
         Perform(n<40?Behavior.Roam:n<57?Behavior.Rest:n<68?Behavior.Wait:n<80?Behavior.Jump:n<88?Behavior.Play:n<94?Behavior.Wave:n<98?Behavior.Review:Behavior.Failed,now);
     }
-    public void SetPaused(bool paused,double now){Config.Paused=paused;_vy=0;_drag=false;Perform(Behavior.Rest,now);if(paused)Window.SetFrame(Package.Preview);}
+    public void SetPaused(bool paused,double now){EndScheduleAlert();Config.Paused=paused;_vy=0;_drag=false;Perform(Behavior.Rest,now);if(paused)Window.SetFrame(Package.Preview);}
     
     private double MovementSeconds(double now,double dt)
         => _clip==null?dt:_clip.MovingMilliseconds(now-_poseStart-dt*1000,now-_poseStart)/1000;
     public double Tick(double now,double dt,DesktopWorld world,int speed)
     {
-        if(Config.Paused) return 500;
+        if(Config.Paused || Alerting) return 500;
         if(_drag) return Math.Clamp(Render(now),16,500);
         if (AdvanceCrossing(now,dt,speed)) return 16;
         if (_platform is { } previous)
@@ -388,6 +519,7 @@ internal sealed class PetInstance
     private void KeepManagedWindowOpen(object? sender,System.ComponentModel.CancelEventArgs e) => e.Cancel=true;
     public void Dispose()
     {
+        EndScheduleAlert();
         Window.Closing -= KeepManagedWindowOpen;
         Window.Detach();
         if(!Window.IsClosed) Window.Close();
