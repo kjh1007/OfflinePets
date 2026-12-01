@@ -88,6 +88,12 @@ jobs:
         run: |
           $version = ([xml](Get-Content OfflinePets/OfflinePets.csproj -Raw)).Project.PropertyGroup.Version
           $tag = "v$version"
+          $changelog = Get-Content CHANGELOG.md -Raw -Encoding UTF8
+          $pattern = '(?ms)^## v' + [regex]::Escape($version) + ' — [^\r\n]+\r?\n(.*?)(?=^## v|\z)'
+          $match = [regex]::Match($changelog, $pattern)
+          if (!$match.Success -or [string]::IsNullOrWhiteSpace($match.Groups[1].Value)) { throw 'CHANGELOG.md version entry missing.' }
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          [IO.File]::WriteAllText($notes,$match.Groups[1].Value.Trim(),[Text.UTF8Encoding]::new($false))
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $tag) { throw 'Tag must match project Version.' }
           $releases = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[].tag_name'
           if ($LASTEXITCODE -ne 0) { throw 'Could not check existing releases.' }
@@ -99,8 +105,8 @@ jobs:
             $existing = git ls-remote --tags origin "refs/tags/$tag"
             if ($LASTEXITCODE -ne 0) { throw 'Could not check existing tag.' }
             if ($existing) { throw "Tag $tag already exists; use its tag workflow to release." }
-            gh release create $tag ./release/OfflinePets-win-x64.exe ./release/OfflinePets-win-arm64.exe --target $env:GITHUB_SHA --generate-notes --latest
+            gh release create $tag ./release/OfflinePets-win-x64.exe ./release/OfflinePets-win-arm64.exe --target $env:GITHUB_SHA --notes-file $notes --latest
           } else {
-            gh release create $tag ./release/OfflinePets-win-x64.exe ./release/OfflinePets-win-arm64.exe --verify-tag --generate-notes --latest
+            gh release create $tag ./release/OfflinePets-win-x64.exe ./release/OfflinePets-win-arm64.exe --verify-tag --notes-file $notes --latest
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
