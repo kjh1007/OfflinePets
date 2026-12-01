@@ -175,6 +175,7 @@ internal static class SelfTest
                 notice.ShowAt();
                 var hwnd=new System.Windows.Interop.WindowInteropHelper(notice).Handle;
                 Check(notice.IsVisible && (Native.GetWindowLong(hwnd,Native.ExtendedStyle)&0x08000000)!=0 && !notice.ShowInTaskbar,"Notification window shown without activation");
+                Check(notice.Content is System.Windows.Controls.StackPanel panel && panel.Children.Count==1,"Notification shows bubble only, no duplicate pet");
             }
             finally{notice.Close();}
             pet.Perform(Behavior.Wave,0);

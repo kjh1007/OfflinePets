@@ -109,7 +109,7 @@ internal sealed class NotificationManager : IDisposable
                 window.Closed+=(_,_)=>{if(ReferenceEquals(_window,window))_window=null;System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(Next));};
                 window.ShowAt();
                 if(d.Alert.Sound)System.Media.SystemSounds.Asterisk.Play();
-                if(d.Alert.Strength==AlertStrength.Normal && p.TryScheduleAlert(d.Alert.Action))_pets.Wake();
+                if(p.TryScheduleAlert(d.Alert.Action))_pets.Wake();
                 return;
             }
             catch(Exception ex)

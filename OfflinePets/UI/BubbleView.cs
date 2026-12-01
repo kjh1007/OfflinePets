@@ -1,5 +1,5 @@
 using System;
-using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -22,16 +22,16 @@ internal static class BubbleView
         var image=new Image{Source=source,Stretch=Stretch.Uniform};
         RenderOptions.SetBitmapScalingMode(image,BitmapScalingMode.HighQuality);
         art.Children.Add(image);
-        var text=new TextBlock{Text=message,FontFamily=new FontFamily("Malgun Gothic, Segoe UI"),FontWeight=FontWeights.SemiBold,
+        var text=new TextBlock{Text=Regex.Replace(message,@"(?:\r?\n[ \t]*){3,}","\n\n"),FontFamily=new FontFamily("Malgun Gothic, Segoe UI"),FontWeight=FontWeights.SemiBold,
             Foreground=new SolidColorBrush(Color.FromRgb(54,52,48)),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center,
-            Width=320,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,24)};
+            Width=308,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
         double size=26;
         for(;size>=10;size--)
         {
-            text.FontSize=size;text.Measure(new Size(320,double.PositiveInfinity));
-            if(text.DesiredSize.Height<=122)break;
+            text.FontSize=size;text.Measure(new Size(308,double.PositiveInfinity));
+            if(text.DesiredSize.Height<=108)break;
         }
-        art.Children.Add(text);
+        art.Children.Add(new Viewbox{Child=text,Width=308,Height=108,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,0,26)});
         double width=strength switch{AlertStrength.Normal=>280,AlertStrength.Emphasis=>350,_=>420};
         if(message.Length>65)width=Math.Max(width,420);
         return new Viewbox{Child=art,Width=width,MaxWidth=480,Stretch=Stretch.Uniform};
