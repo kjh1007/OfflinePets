@@ -66,12 +66,30 @@ internal sealed record ReleaseUpdate(Version Version, Uri Url, string Digest, lo
                 $target=$env:OFFLINEPETS_TARGET
                 $stage=$env:OFFLINEPETS_STAGE
                 $backup=$stage+'.bak'
+                function Replace-WithRetry($source,$destination,$backupPath) {
+                    $clock=[Diagnostics.Stopwatch]::StartNew()
+                    while ($true) {
+                        try {
+                            [IO.File]::Replace($source,$destination,$backupPath)
+                            return
+                        } catch {
+                            $errorCause=$_.Exception
+                            while ($errorCause.InnerException) { $errorCause=$errorCause.InnerException }
+                            $code=$errorCause.HResult -band 65535
+                            if (($code -ne 32 -and $code -ne 33) -or
+                                $clock.ElapsedMilliseconds -ge 30000 -or
+                                ![IO.File]::Exists($source) -or ![IO.File]::Exists($destination) -or
+                                ($backupPath -and [IO.File]::Exists($backupPath))) { throw }
+                            Start-Sleep -Milliseconds 250
+                        }
+                    }
+                }
                 try {
                     $old=Get-Process -Id $env:OFFLINEPETS_PID -ErrorAction SilentlyContinue
                     if ($old -and !$old.WaitForExit(60000)) { throw 'OfflinePets 종료 대기 시간이 초과되었습니다.' }
-                    [IO.File]::Replace($stage,$target,$backup)
+                    Replace-WithRetry $stage $target $backup
                     try { [Diagnostics.Process]::Start($target) | Out-Null }
-                    catch { [IO.File]::Replace($backup,$target,$null); throw }
+                    catch { Replace-WithRetry $backup $target ([NullString]::Value); throw }
                     [IO.File]::Delete($backup)
                 } catch {
                     Add-Type -AssemblyName PresentationFramework
