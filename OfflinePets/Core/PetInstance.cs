@@ -197,6 +197,9 @@ internal sealed class PetInstance
         _clipFrames = clip.Frames();
         _poseStart = now;
     }
+    internal static double ActionDuration(SpriteClip clip) => clip.Action == "work"
+        ? (double)clip.Duration * Math.Max(1, Math.Round(2000.0 / clip.Duration, MidpointRounding.AwayFromZero))
+        : clip.Duration;
     public void PlayAction(string action, double now)
     {
         if (_drag || _throwing || Config.Paused || Package.Library is not { } library) return;
@@ -205,7 +208,7 @@ internal sealed class PetInstance
         var clip = library.Pick(action);
         _behavior = action == "neutral" ? Behavior.Rest : Behavior.Play;
         StartClip(clip, now);
-        _until = now + clip.Duration;
+        _until = now + ActionDuration(clip);
         Render(now);
     }
     private void Fall(double now){Perform(Behavior.Fall,now);}
@@ -350,7 +353,9 @@ internal sealed class PetInstance
             bool walking = !_drag && _behavior == Behavior.Roam;
             bool facesRight = Package.Library!.Id == "maltese";
             Window.SetMirrored(walking && ((_direction > 0) != facesRight));
-            int i = _clip.PlaybackIndex(now - _poseStart, out double next, walking);
+            double elapsed = now - _poseStart;
+            if (_clip.Action == "work") elapsed = Math.Max(0, elapsed) % _clip.Duration;
+            int i = _clip.PlaybackIndex(elapsed, out double next, walking);
             Window.SetFrame(_clipFrames[i]);
             return next;
         }

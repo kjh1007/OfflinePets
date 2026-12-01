@@ -63,6 +63,8 @@ internal static class SelfTest
                 Check(newClip.Action == action && newClip.FrameEnds.Length > 1,
                     id + ": animated " + action);
             }
+            var workClip = full.Library.Pick("work");
+            Check(PetInstance.ActionDuration(workClip) == 2000, id + ": work lasts two seconds");
             foreach (string action in PetInstance.IdleEmotions)
                 Check(full.Library.Actions.Contains(action), id + ": registered action " + action);
             int clips = 0, frames = 0;
@@ -137,6 +139,11 @@ internal static class SelfTest
                 pet.PlayAction(action,0);
                 Check(pet.CurrentAction == action, "Idle action: " + action);
             }
+            pet.PlayAction("work",0);
+            pet.Tick(1000,.016,world,100);
+            Check(pet.CurrentAction=="work","Work continues through the second cycle");
+            pet.Tick(2000,.016,world,100);
+            Check(pet.CurrentAction=="neutral","Work ends after two seconds");
             pet.Perform(Behavior.Rest,0);
             foreach (string reserved in new[]{"drag","fall","run","walk_heart"})
                 pet.PlayAction(reserved,0);
