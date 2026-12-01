@@ -806,7 +806,27 @@
         80,
         80
       ],
-      "loopCount": 4
+      "loopCount": 4,
+      "stationaryFrames": [
+        6,
+        7,
+        8
+      ],
+      "frameHoldsMs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        280,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
     },
     {
       "id": "run3",

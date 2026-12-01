@@ -40,10 +40,7 @@ internal sealed class NotificationWindow : Window
         ShowInTaskbar=false;ShowActivated=false;Topmost=true;WindowStartupLocation=WindowStartupLocation.Manual;
         SizeToContent=SizeToContent.WidthAndHeight;
         var panel=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
-        var text=new TextBlock{Text=due.Text,FontSize=due.Alert.Strength==AlertStrength.Focus?20:14,Foreground=Brushes.Black,
-            TextWrapping=TextWrapping.Wrap,MaxWidth=270,TextAlignment=TextAlignment.Center};
-        panel.Children.Add(new Border{Background=Brushes.White,BorderBrush=Brushes.SlateGray,BorderThickness=new Thickness(1),
-            CornerRadius=new CornerRadius(12),Padding=new Thickness(14,9,14,9),Child=text});
+        panel.Children.Add(BubbleView.Create(due.Text,due.Alert.Strength));
         if(due.Alert.Strength!=AlertStrength.Normal)
         {
             var lib=pet.Package.Library;

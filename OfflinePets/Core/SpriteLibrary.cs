@@ -15,6 +15,25 @@ internal sealed class SpriteClip
     public int[] FrameEnds { get; }
     private const double FallPlaybackRate = 2;
     private readonly int? _airborneLoopStart;
+    private readonly bool[] _stationary;
+    internal double MovingMilliseconds(double from,double to)
+    {
+        if(to<=from)return 0;
+        if(!_stationary.Contains(true))return to-from;
+        return MovingBefore(Math.Max(0,to))-MovingBefore(Math.Max(0,from));
+    }
+    private double MovingBefore(double elapsed)
+    {
+        double cycleMoving=0,partial=0,previous=0;
+        double t=elapsed%Duration;
+        for(int i=0;i<FrameEnds.Length;i++)
+        {
+            double end=FrameEnds[i];
+            if(!_stationary[i]){cycleMoving+=end-previous;partial+=Math.Clamp(t-previous,0,end-previous);}
+            previous=end;
+        }
+        return Math.Floor(elapsed/Duration)*cycleMoving+partial;
+    }
     internal double AirborneOffsetMs => (_airborneLoopStart ?? 0) / FallPlaybackRate;
     public int Duration => FrameEnds[^1];
     public int LoopCount { get; }
@@ -39,6 +58,22 @@ internal sealed class SpriteClip
         }).ToArray();
         if (FrameEnds.Length == 0 || FrameEnds.Length != entry.GetProperty("frameCount").GetInt32())
             throw new InvalidDataException("프레임 개수 불일치");
+        _stationary=new bool[FrameEnds.Length];
+        if(entry.TryGetProperty("stationaryFrames",out var stationary))
+            foreach(var item in stationary.EnumerateArray())
+            {
+                int i=item.GetInt32();
+                if(i<0 || i>=FrameEnds.Length)throw new InvalidDataException("잘못된 정지 프레임");
+                _stationary[i]=true;
+            }
+        if(entry.TryGetProperty("frameHoldsMs",out var holds))
+        {
+            var extra=holds.EnumerateArray().Select(v=>v.GetInt32()).ToArray();
+            if(extra.Length!=FrameEnds.Length || extra.Where((v,i)=>v<0 || v>5000 || (v>0 && !_stationary[i])).Any())
+                throw new InvalidDataException("잘못된 정지 시간");
+            int added=0;
+            for(int i=0;i<FrameEnds.Length;i++)FrameEnds[i]=checked(FrameEnds[i]+(added=checked(added+extra[i])));
+        }
         if (entry.TryGetProperty("airborneLoopStart", out var loop))
         {
             int start = loop.GetInt32();

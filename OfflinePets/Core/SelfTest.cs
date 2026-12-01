@@ -59,6 +59,13 @@ internal static class SelfTest
         var results=new List<string>();
         void Check(bool condition,string name){if(!condition)throw new InvalidOperationException("FAIL: "+name);results.Add("PASS: "+name);}
         ScheduleTests(Check);
+        Check(ReleaseUpdate.ReadLocalHistory().Contains("## v"+ReleaseUpdate.Current.ToString(3)+" —"),"Embedded changelog includes installed version");
+        foreach(var strength in Enum.GetValues<AlertStrength>())
+        {
+            var bubble=UI.BubbleView.Create(new string('가',240),strength);
+            bubble.Measure(new System.Windows.Size(500,300));
+            Check(bubble.DesiredSize.Width>0 && bubble.DesiredSize.Height>0,"Bubble asset and text layout: "+strength);
+        }
         var pack=PetPackage.LegacySample();
         Check(pack.Id=="retriever" && pack.Version==1,"Embedded manifest / WebP header / PNG decode");
         int count=0;
@@ -85,6 +92,13 @@ internal static class SelfTest
             foreach (var variant in full.Library!.Actions["run"])
                 variants.Add(full.Library.Pick("run").Id);
             Check(variants.Count==2,id+": both run variants appear in one rotation");
+            if(id=="maltese")
+            {
+                var roll=System.Linq.Enumerable.Single(full.Library.Actions["run"],c=>c.Id=="run2");
+                Check(roll.Duration==1320 && roll.MovingMilliseconds(480,1000)==0,"Maltese roll holds seated frames");
+                Check(roll.MovingMilliseconds(440,520)==40 && roll.MovingMilliseconds(960,1040)==40,"Roll movement integrates frame boundaries");
+                Check(roll.MovingMilliseconds(0,roll.Duration)==800 && roll.MovingMilliseconds(roll.Duration-40,roll.Duration+40)==80,"Roll movement integrates across cycles");
+            }
             foreach (string action in new[]{"eat","work","shock"})
             {
                 var newClip = full.Library.Pick(action);

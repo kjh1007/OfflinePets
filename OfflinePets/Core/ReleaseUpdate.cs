@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -13,6 +14,48 @@ namespace OfflinePets.Core;
 
 internal sealed record ReleaseUpdate(Version Version, Uri Url, string Digest, long Size)
 {
+    internal string LatestNotes { get; init; } = "";
+    internal static string ReadLocalHistory()
+    {
+        using var stream=typeof(ReleaseUpdate).Assembly.GetManifestResourceStream("OfflinePets.CHANGELOG.md")
+            ?? throw new InvalidDataException("업데이트 내역 리소스가 없습니다.");
+        using var reader=new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+    internal static bool TryReleaseVersion(string? tag,out Version version)
+    {
+        version=new Version(0,0,0);
+        if(tag==null || !tag.StartsWith('v') || !Version.TryParse(tag[1..],out var parsed) || parsed.Build<0 || parsed.Revision>=0)return false;
+        version=parsed;return true;
+    }
+    internal async Task<string> ReadRemoteHistoryAsync(CancellationToken token)
+    {
+        var notes=new SortedDictionary<Version,string> { [Version]=LatestNotes };
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        bool complete=false;
+        try
+        {
+            for(int page=1;page<=20;page++)
+            {
+                using var response=await Client.GetAsync($"https://api.github.com/repos/{Repo}/releases?per_page=100&page={page}",timeout.Token);
+                response.EnsureSuccessStatusCode();
+                using var doc=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(timeout.Token));
+                var entries=doc.RootElement;
+                foreach(var item in entries.EnumerateArray())
+                {
+                    if(item.GetProperty("draft").GetBoolean() || item.GetProperty("prerelease").GetBoolean())continue;
+                    if(!TryReleaseVersion(item.GetProperty("tag_name").GetString(),out var v) || v<=Current || v>Version)continue;
+                    notes[v]=item.TryGetProperty("body",out var body)?body.GetString()??"":"";
+                }
+                if(entries.GetArrayLength()<100){complete=true;break;}
+            }
+        }
+        catch(Exception) when(!token.IsCancellationRequested){}
+        token.ThrowIfCancellationRequested();
+        var result=string.Join("\n\n",notes.Reverse().Select(n=>"## v"+n.Key.ToString(3)+"\n"+(string.IsNullOrWhiteSpace(n.Value)?"변경 내역이 제공되지 않았습니다.":n.Value)));
+        return complete?result:result+"\n\n일부 변경 내역을 불러오지 못했습니다. GitHub 릴리스에서 전체 내역을 확인할 수 있습니다.";
+    }
     private const string Repo = "kjh1007/OfflinePets";
     private static readonly HttpClient Client = new();
     internal static Version Current => typeof(ReleaseUpdate).Assembly.GetName().Version!;
@@ -38,7 +81,7 @@ internal sealed record ReleaseUpdate(Version Version, Uri Url, string Digest, lo
         if (asset.GetProperty("browser_download_url").GetString() != url.AbsoluteUri ||
             digest?.Length != 71 || !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(Uri.IsHexDigit))
             throw new InvalidDataException("배포 파일의 주소 또는 SHA-256을 확인할 수 없습니다.");
-        return new(version, url, digest[7..], asset.GetProperty("size").GetInt64());
+        return new(version, url, digest[7..], asset.GetProperty("size").GetInt64()) {LatestNotes=release.TryGetProperty("body",out var body)?body.GetString()??"":""};
     }
 
     internal async Task InstallAsync(CancellationToken token)

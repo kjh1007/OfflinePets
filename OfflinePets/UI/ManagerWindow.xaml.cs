@@ -22,8 +22,9 @@ public partial class ManagerWindow : Window
             if (_closed.IsCancellationRequested) return;
             string current = ReleaseUpdate.Current.ToString(3);
             if (update == null) { MessageBox.Show(this,$"현재 최신 버전입니다 (v{current}).","OfflinePets"); return; }
-            if (MessageBox.Show(this,$"v{current} → v{update.Version}\n다운로드 후 OfflinePets를 다시 시작할까요?",
-                "OfflinePets 업데이트",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            string history=await update.ReadRemoteHistoryAsync(_closed.Token);
+            if(_closed.IsCancellationRequested)return;
+            if(new UpdateHistoryWindow(this,history,update.Version).ShowDialog()!=true)return;
             UpdateButton.Content = "다운로드 중…";
             await update.InstallAsync(_closed.Token);
             Application.Current.Shutdown();
@@ -33,6 +34,8 @@ public partial class ManagerWindow : Window
         catch (Exception) when (_closed.IsCancellationRequested) { }
         finally { UpdateButton.Content = "업데이트 확인"; UpdateButton.IsEnabled = true; }
     }
+    private void OpenHistory(object sender,RoutedEventArgs e)
+        =>PetManager.Safe(()=>new UpdateHistoryWindow(this,ReleaseUpdate.ReadLocalHistory()).ShowDialog());
     private sealed record Row(PetInstance Pet,string Name,string Detail,BitmapSource Preview);
     private (string Name, int Size, bool Paused) _loaded;
     private bool _refreshing;

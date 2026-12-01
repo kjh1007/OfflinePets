@@ -122,6 +122,13 @@ def generate(root, output):
                          frameCount=len(durations), durationsMs=durations, loopCount=loops)
             if "airborneLoopStart" in entry and not 0 <= entry["airborneLoopStart"] < len(durations):
                 raise ValueError(f"{pet}/{clip}: invalid airborne loop index")
+            stationary = entry.get("stationaryFrames", [])
+            holds = entry.get("frameHoldsMs", [0] * len(durations))
+            if (any(type(i) is not int or not 0 <= i < len(durations) for i in stationary)
+                    or len(holds) != len(durations)
+                    or any(type(v) is not int or not 0 <= v <= 5000 or (v and i not in stationary)
+                           for i, v in enumerate(holds))):
+                raise ValueError(f"{pet}/{clip}: invalid movement hold metadata")
             if old:
                 entries[entries.index(old)] = entry
             else:

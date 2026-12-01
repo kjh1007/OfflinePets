@@ -69,7 +69,7 @@ internal sealed class PetInstance
             if (_aligned) targetY=b.Top==a.Bottom ? route.To.Work.Top : route.To.Work.Bottom-H;
         }
         var delta=new Vector(targetX-X,targetY-Y);
-        double step=W*.85*(speed/100.0)*dt;
+        double step=W*.85*(speed/100.0)*MovementSeconds(now,dt);
         bool arrived=delta.Length<=step;
         if (!arrived) { delta.Normalize(); delta*=step; }
         if (Math.Abs(delta.X)>.001) _direction=Math.Sign(delta.X);
@@ -259,6 +259,8 @@ internal sealed class PetInstance
     }
     public void SetPaused(bool paused,double now){Config.Paused=paused;_vy=0;_drag=false;Perform(Behavior.Rest,now);if(paused)Window.SetFrame(Package.Preview);}
     
+    private double MovementSeconds(double now,double dt)
+        => _clip==null?dt:_clip.MovingMilliseconds(now-_poseStart-dt*1000,now-_poseStart)/1000;
     public double Tick(double now,double dt,DesktopWorld world,int speed)
     {
         if(Config.Paused) return 500;
@@ -294,7 +296,7 @@ internal sealed class PetInstance
         }
         if(_behavior==Behavior.Roam)
         {
-            X+=_direction*W*.65*(speed/100.0)*dt;
+            X+=_direction*W*.65*(speed/100.0)*MovementSeconds(now,dt);
             if(X<=work.Left || X>=work.Right-W){X=Math.Clamp(X,work.Left,Math.Max(work.Left,work.Right-W));_direction=-_direction;SetPose(_direction<0?Pose.Left:Pose.Right,now);}
             if(!world.Support(X,Y+H,W,work).HasValue)Fall(now);
         }
