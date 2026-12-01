@@ -76,6 +76,19 @@ internal static class ScheduleRules
             if(at>from && at<=to)yield return new(s,a,at,evt);
         }
     }
+    public static bool Overlaps(PetSchedule a,PetSchedule b)
+    {
+        if(!a.Enabled || !b.Enabled || !a.Range || !b.Range || a.Mode==ScheduleMode.General || b.Mode==ScheduleMode.General)return false;
+        if(!a.AllPets && !b.AllPets && !a.PetIds.Intersect(b.PetIds).Any())return false;
+        var week=new DateTime(2026,1,4); // Sunday; include adjacent days for overnight intervals.
+        for(int i=-1;i<7;i++)
+        for(int j=-1;j<7;j++)
+        {
+            var x=week.AddDays(i);var y=week.AddDays(j);
+            if(a.OccursOn(x) && b.OccursOn(y) && x.AddMinutes(a.Start)<b.EndAt(y) && y.AddMinutes(b.Start)<a.EndAt(x))return true;
+        }
+        return false;
+    }
     public static void Validate(PetSchedule s)
     {
         if(!Guid.TryParseExact(s.Id,"N",out _) || string.IsNullOrWhiteSpace(s.Name) || s.Name.Length>80 ||

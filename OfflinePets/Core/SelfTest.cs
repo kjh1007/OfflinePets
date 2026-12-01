@@ -27,10 +27,32 @@ internal static class SelfTest
         check(DesktopWorld.ThrowArea(lower,screens,100,605,80,80).Top==0,"Upward throw passes seam");
     }
 
+    internal static void ScheduleTests(Action<bool,string> check)
+    {
+        var monday=new DateTime(2026,1,5);
+        var id=Guid.NewGuid().ToString("N");
+        var s=new PetSchedule{Range=true,Start=22*60,End=6*60,Days=2,Mode=ScheduleMode.Fixed,AllPets=false,PetIds=new(){id},
+            Alerts=new(){new ScheduleAlert{MinutesBefore=10},new ScheduleAlert{AtEnd=true,MinutesBefore=5}}};
+        ScheduleRules.Validate(s);
+        check(ScheduleRules.Active(new[]{s},id,monday.AddHours(23))==s,"Monday overnight schedule starts");
+        check(ScheduleRules.Active(new[]{s},id,monday.AddDays(1).AddHours(5))==s,"Overnight persists on Tuesday");
+        check(ScheduleRules.Active(new[]{s},id,monday.AddDays(1).AddHours(6))==null,"Schedule expires at exclusive end");
+        check(ScheduleRules.Active(new[]{s},"other",monday.AddHours(23))==null,"Pet instance target respected");
+        var due=System.Linq.Enumerable.ToArray(ScheduleRules.Due(new[]{s},monday.AddHours(21),monday.AddDays(1).AddHours(6)));
+        check(due.Length==2 && due[0].At==monday.AddHours(22).AddMinutes(-10) && due[1].At==monday.AddDays(1).AddHours(6).AddMinutes(-5),"Start and end reminders");
+        var early=new PetSchedule{Start=5,Days=2,Alerts=new(){new ScheduleAlert{MinutesBefore=10}}};
+        var cross=System.Linq.Enumerable.ToArray(ScheduleRules.Due(new[]{early},monday.AddMinutes(-6),monday.AddMinutes(-4)));
+        check(cross.Length==1 && cross[0].At==monday.AddMinutes(-5),"Reminder fires on previous day");
+        var later=new PetSchedule{Range=true,Start=0,End=180,Days=4,Mode=ScheduleMode.Priority};
+        check(ScheduleRules.Overlaps(s,later),"Overnight overlapping schedules detected");
+        check(ScheduleRules.Active(new[]{s,later},id,monday.AddDays(1).AddHours(1))==later,"Latest start takes priority");
+    }
+
     public static string Run()
     {
         var results=new List<string>();
         void Check(bool condition,string name){if(!condition)throw new InvalidOperationException("FAIL: "+name);results.Add("PASS: "+name);}
+        ScheduleTests(Check);
         var pack=PetPackage.LegacySample();
         Check(pack.Id=="retriever" && pack.Version==1,"Embedded manifest / WebP header / PNG decode");
         int count=0;
@@ -144,6 +166,13 @@ internal static class SelfTest
             Check(pet.CurrentAction=="work","Work continues through the second cycle");
             pet.Tick(2000,.016,world,100);
             Check(pet.CurrentAction=="neutral","Work ends after two seconds");
+            pet.SetScheduleBehavior("work",ScheduleMode.Fixed);
+            pet.Perform(Behavior.Wave,0);
+            pet.Tick(duration,.016,world,100);
+            Check(pet.CurrentAction=="work","Fixed schedule resumes after greeting");
+            pet.SetScheduleBehavior(null,ScheduleMode.General);
+            pet.Tick(duration+2000,.016,world,100);
+            Check(pet.CurrentAction=="neutral","Ending schedule restores autonomous behavior");
             pet.Perform(Behavior.Rest,0);
             foreach (string reserved in new[]{"drag","fall","run","walk_heart"})
                 pet.PlayAction(reserved,0);
