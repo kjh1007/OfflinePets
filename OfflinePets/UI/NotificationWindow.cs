@@ -24,7 +24,7 @@ internal sealed class NotificationWindow : Window
             :System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)(pet.X+pet.W/2),(int)(pet.Y+pet.H/2)));
     private readonly DispatcherTimer _timer=new(DispatcherPriority.Normal){Interval=TimeSpan.FromMilliseconds(16)};
     private double? _shownAt;
-    private bool _started,_soundPlayed;
+    private bool _started,_soundPlayed,_returning;
     private System.Windows.Forms.Screen? _screen;
     private readonly int _seconds;
     private IntPtr _handle;
@@ -79,6 +79,7 @@ internal sealed class NotificationWindow : Window
     private void Advance()
     {
         double now=Clock.Now;
+        if(_returning){if(_pet.AdvanceScheduleReturn(now))Close();return;}
         if(!_pet.AdvanceScheduleAlert(now))return;
         Place();
         if(_shownAt==null)
@@ -86,7 +87,11 @@ internal sealed class NotificationWindow : Window
             _shownAt=now;Opacity=1;
             if(_due.Alert.Sound && !_soundPlayed){_soundPlayed=true;System.Media.SystemSounds.Asterisk.Play();}
         }
-        if(now-_shownAt.Value>=_seconds*1000)Close();
+        if(now-_shownAt.Value>=_seconds*1000)
+        {
+            Opacity=0;_returning=true;_pet.BeginScheduleReturn(now);
+            if(!_pet.Alerting)Close();
+        }
     }
     private void Tick(object? sender,EventArgs e)
     {

@@ -28,7 +28,6 @@ internal sealed class ScheduleManager : IDisposable
     {
         ScheduleStore.Save(items);
         Items=items;
-        _last=DateTime.Now;
         _notifications.ClearPending();
         Refresh();
     }
@@ -43,8 +42,7 @@ internal sealed class ScheduleManager : IDisposable
     {
         foreach(var pet in _pets.Pets)
         {
-            var s=ScheduleRules.Active(Items,pet.Config.InstanceId,now);
-            try{pet.SetScheduleBehavior(s?.Action,s?.Mode??ScheduleMode.General);}
+            try{var s=ScheduleRules.Active(Items,pet.Config.InstanceId,now);pet.SetScheduleBehavior(s?.Action,s?.Mode??ScheduleMode.General);}
             catch(Exception ex){ScheduleDiagnostics.Record("apply",ex);}
         }
     }
@@ -106,7 +104,7 @@ internal sealed class NotificationManager : IDisposable
                 var bounds=screen.Bounds;
                 if(DesktopWorld.CoversMonitor(DesktopWorld.FullscreenClient(Native.GetForegroundWindow()),new PixelRect(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom)))
                 {Fallback(d);continue;}
-                var window=new NotificationWindow(d,p,()=>!_pets.Settings.Hidden && _pets.Pets.Contains(p) && !p.Config.Paused && p.Window.IsVisible,()=>_fallback(d.Schedule.Name,d.Text));
+                var window=new NotificationWindow(d,p,()=>!_pets.Settings.Hidden && _pets.Pets.Contains(p) && !p.Config.Paused && p.Window.IsVisible,()=>Fallback(d));
                 _window=window;
                 window.Closed+=(_,_)=>{if(ReferenceEquals(_window,window))_window=null;System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(Next));};
                 window.ShowAt();

@@ -112,6 +112,7 @@ internal static class SelfTest
             var jump=full.Library.Pick("jump");
             Check(jump.FrameEnds.Length==(id=="maltese"?19:18) && jump.LoopCount==4 &&
                 PetInstance.AlertTravel(jump)==(id=="maltese"?1460:1380),id+": original jump timing, excluding last hold");
+            Check(jump.JumpAnchors?.Length==jump.FrameEnds.Length,id+": body anchor metadata");
             int clips = 0, frames = 0;
             foreach (var group in full.Library!.Actions)
             foreach (var clip in group)
@@ -183,6 +184,18 @@ internal static class SelfTest
             finally{notice.Close();}
             Check(!pet.Alerting,"Closing notification releases pet");
             Check(PetInstance.AlertProgress(450,450)==1 && PetInstance.AlertArc(0,100)==0 && PetInstance.AlertArc(1,100)==0 && PetInstance.AlertArc(.5,100)==100,"Alert trajectory endpoints and apex");
+            var original=(pet.X,pet.Y,pet.Config.Size);
+            double alertStart=Clock.Now;
+            var alert=new DueAlert(new PetSchedule(),new ScheduleAlert{Strength=AlertStrength.Emphasis},DateTime.Now,DateTime.Now);
+            var workArea=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)pet.X,(int)pet.Y)).WorkingArea;
+            Check(pet.BeginScheduleAlert(alert,workArea,alertStart),"Existing pet reserved for emphasis");
+            Check(!pet.AdvanceScheduleAlert(alertStart+10) && pet.Alerting,"Jump not landed early");
+            Check(pet.AdvanceScheduleAlert(alertStart+2000) && pet.Alerting && pet.Config.Size==original.Size,"Jump lands without persisting enlarged size");
+            pet.SavePosition();
+            Check(pet.Config.X==(int)Math.Round(original.X) && pet.Config.Y==(int)Math.Round(original.Y),"Alert position is not persisted");
+            pet.BeginScheduleReturn(alertStart+8000);
+            Check(!pet.AdvanceScheduleReturn(alertStart+8200),"Return interpolates instead of teleporting");
+            Check(pet.AdvanceScheduleReturn(alertStart+8450) && !pet.Alerting && Math.Abs(pet.X-original.X)<1 && Math.Abs(pet.Y-original.Y)<1,"Return restores original pet position");
             pet.Perform(Behavior.Wave,0);
             Check(pet.CurrentAction=="hi","Greeting command starts hi");
             double duration=pet.Package.Library!.Pick("hi").Duration;

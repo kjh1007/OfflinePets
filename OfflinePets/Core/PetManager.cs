@@ -114,6 +114,7 @@ internal sealed class PetManager : IDisposable
     }
     public void ApplyGlobal(bool top,bool platforms,bool greetings,int speed,bool roaming)
     {
+        foreach(var pet in _pets)pet.EndScheduleAlert();
         Settings.CrossDisplayRoaming=_world.CrossDisplayRoaming=roaming;
         if(!roaming) foreach(var pet in _pets) pet.CancelCrossing();
         Settings.AlwaysOnTop=top;Settings.WindowPlatforms=platforms;Settings.PetGreetings=greetings;Settings.Speed=Math.Clamp(speed,50,200);
@@ -166,7 +167,7 @@ internal sealed class PetManager : IDisposable
     private void DisplayChanged(object? sender,EventArgs args)
     {
         Application.Current?.Dispatcher.BeginInvoke(new Action(()=>
-        { if(_disposed)return;_world.RefreshMonitors();_world.Scan(Settings.WindowPlatforms);foreach(var pet in _pets){pet.CancelCrossing();pet.Clamp(_world);pet.ApplyPosition();}Wake(); }));
+        { if(_disposed)return;_world.RefreshMonitors();_world.Scan(Settings.WindowPlatforms);foreach(var pet in _pets){pet.EndScheduleAlert();pet.CancelCrossing();pet.Clamp(_world);pet.ApplyPosition();}Wake(); }));
     }
     private void RefreshLayers(object? sender,EventArgs args)
     {

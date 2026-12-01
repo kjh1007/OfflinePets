@@ -78,6 +78,34 @@ def convert(path, dest, width, height, columns, *, allow_transparent_start=False
     return durations, loops
 
 
+def jump_anchors(sheet_path, count):
+    # Body-center estimate: ignore transparent pixels and saturated yellow effect lines.
+    anchors = []
+    with Image.open(sheet_path) as sheet:
+        for i in range(count):
+            x, y = i % 4 * 360, i // 4 * 360
+            frame = sheet.crop((x, y, x + 360, y + 360))
+            pixels = frame.load()
+            left, top, right, bottom = 360, 360, -1, -1
+            for row in range(360):
+                for col in range(360):
+                    r, g, b, a = pixels[col, row]
+                    if a < 128 or (r > 190 and g > 135 and b < 100 and r - b > 100):
+                        continue
+                    left, top = min(left, col), min(top, row)
+                    right, bottom = max(right, col), max(bottom, row)
+            anchors.append(None if right < 0 else [round((left + right + 1) / 720, 6),
+                                                    round((top + bottom + 1) / 720, 6)])
+    first = next((a for a in anchors if a is not None), [0.5, 0.5])
+    previous = first
+    for i, anchor in enumerate(anchors):
+        if anchor is None:
+            anchors[i] = previous
+        else:
+            previous = anchor
+    return anchors
+
+
 def generate(root, output):
     sources = root / "AnimationSources"
     baseline = root / "OfflinePets" / "Assets" / "Clips"
@@ -121,6 +149,9 @@ def generate(root, output):
             entry = dict(old or {})
             entry.update(id=clip, action=action, source=path.name, sheet=dest.name,
                          frameCount=len(durations), durationsMs=durations, loopCount=loops)
+            if clip == "jump" and action == "jump":
+                entry["jumpAnchors"] = jump_anchors(dest, len(durations))
+                print(f"{pet}/jump body anchors: {entry['jumpAnchors']}")
             if "airborneLoopStart" in entry and not 0 <= entry["airborneLoopStart"] < len(durations):
                 raise ValueError(f"{pet}/{clip}: invalid airborne loop index")
             stationary = entry.get("stationaryFrames", [])

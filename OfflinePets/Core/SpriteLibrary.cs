@@ -37,6 +37,7 @@ internal sealed class SpriteClip
     internal double AirborneOffsetMs => (_airborneLoopStart ?? 0) / FallPlaybackRate;
     public int Duration => FrameEnds[^1];
     public int LoopCount { get; }
+    internal (double X,double Y)[]? JumpAnchors { get; }
     private readonly string _path;
     private readonly int _width, _height, _columns;
     private WeakReference<BitmapSource[]>? _cached;
@@ -81,6 +82,12 @@ internal sealed class SpriteClip
             _airborneLoopStart = start == 0 ? 0 : FrameEnds[start - 1];
         }
         LoopCount = entry.GetProperty("loopCount").GetInt32();
+        if(entry.TryGetProperty("jumpAnchors",out var anchors))
+        {
+            JumpAnchors=anchors.EnumerateArray().Select(a=>(X:a[0].GetDouble(),Y:a[1].GetDouble())).ToArray();
+            if(JumpAnchors.Length!=FrameEnds.Length || JumpAnchors.Any(a=>!double.IsFinite(a.X)||!double.IsFinite(a.Y)||a.X<0||a.X>1||a.Y<0||a.Y>1))
+                throw new InvalidDataException("잘못된 점프 앵커");
+        }
     }
 
     public int IndexAt(double elapsed, out double next)
