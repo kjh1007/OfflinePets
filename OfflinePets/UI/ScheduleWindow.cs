@@ -15,10 +15,13 @@ internal sealed class ScheduleWindow : Window
     private readonly ScheduleManager _manager;
     private readonly PetManager _pets;
     private readonly ListBox _list=new();
-    private readonly StackPanel _editor=new();
+    private readonly Grid _editor=new();
     private PetSchedule? _draft;
     private TextBox? _start,_end;
     private StackPanel? _alerts;
+    private TextBlock? _preview;
+    private readonly Dictionary<ScheduleAlert,TextBlock> _summaries=new();
+    private readonly Dictionary<ScheduleAlert,string> _rawOffsets=new();
     private readonly List<(ScheduleAlert Alert,TextBox Offset)> _offsets=new();
     private bool _loading,_dirty,_selecting;
     private sealed record ScheduleRow(string Id,string Text);
@@ -40,10 +43,10 @@ internal sealed class ScheduleWindow : Window
         _list.DisplayMemberPath="Text";_list.SelectionChanged+=SelectSchedule;left.Children.Add(_list);root.Children.Add(left);
         var right=new DockPanel();
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        footer.Children.Add(Button("삭제",Delete));footer.Children.Add(Button("저장",Save));
+        footer.Children.Add(Note("Windows 로컬 시간 · 저장 후 적용"));footer.Children.Add(Button("삭제",Delete));
+        footer.Children.Add(Button("취소",()=>{if(CanDiscard()){var saved=_manager.Items.FirstOrDefault(x=>x.Id==_draft?.Id);if(saved==null)NewDraft();else Load(saved);}}));footer.Children.Add(Button("저장",Save));
         DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);
-        var scroll=new ScrollViewer{Content=_editor,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
-        right.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(8),Padding=new Thickness(15),Child=scroll});
+        right.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(8),Padding=new Thickness(12),Child=_editor});
         Grid.SetColumn(right,1);root.Children.Add(right);Content=root;
         Closing+=(_,e)=>{if(!CanDiscard())e.Cancel=true;};
         NewDraft();
@@ -55,7 +58,32 @@ internal sealed class ScheduleWindow : Window
     }
     private static TextBlock Caption(string text)=>new(){Text=text,Margin=new Thickness(0,9,0,4),FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
     private static TextBlock Note(string text)=>new(){Text=text,Foreground=Brushes.SlateGray,FontSize=11,Margin=new Thickness(0,4,0,7),TextWrapping=TextWrapping.Wrap};
-    private void Changed(){if(!_loading)_dirty=true;}
+    private void Changed(){if(!_loading){_dirty=true;UpdatePreview();UpdateSummaries();}}
+    private void UpdatePreview()
+    {
+        if(_preview==null || _draft==null || _start==null || _end==null)return;
+        if(!ParseTime(_start.Text,out int start) || (_draft.Range && !ParseTime(_end.Text,out _))){_preview.Text="시간 입력을 확인하세요.";return;}
+        ParseTime(_end.Text,out int end);
+        var now=DateTime.Now;
+        var lines=Enumerable.Range(0,15).Select(i=>now.Date.AddDays(i)).Where(d=>_draft.OccursOn(d) && d.AddMinutes(start)>=now).Take(5)
+            .Select(d=>d.ToString("MM/dd (ddd)")+"   "+TimeText(start)+(_draft.Range?" ~ "+TimeText(end)+(end<=start?" (+1일)":""):""));
+        _preview.Text=string.Join("\n",lines);if(_preview.Text.Length==0)_preview.Text="예정된 일정 없음";
+        if(!_draft.Enabled)_preview.Text="비활성화됨\n"+_preview.Text;
+    }
+    private void UpdateSummaries()
+    {
+        foreach(var (a,label) in _summaries)
+        {
+            var raw=_offsets.FirstOrDefault(x=>x.Alert==a).Offset?.Text??a.MinutesBefore.ToString();
+            var effect=a.Strength switch{AlertStrength.Normal=>"일반",AlertStrength.Emphasis=>"강조",_=>"집중"};
+            label.Text=(a.AtEnd?"종료":"시작")+" · "+(raw=="0"?"정시":raw+"분 전")+" · "+effect+(a.Sound?" · 알림음":"")+"\n"+a.Message;
+        }
+    }
+    private static TabItem Tab(string name,StackPanel panel)=>new(){Header=name,Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}};
+    private static Grid Pair(UIElement left,UIElement right)
+    {
+        var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition());grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(12)});grid.ColumnDefinitions.Add(new ColumnDefinition());grid.Children.Add(left);Grid.SetColumn(right,2);grid.Children.Add(right);return grid;
+    }
     private bool CanDiscard()=>!_dirty || MessageBox.Show(this,"저장하지 않은 변경사항을 버릴까요?","스케줄 관리",MessageBoxButton.YesNo)==MessageBoxResult.Yes;
     private void RefreshList(string? selected)
     {
@@ -106,25 +134,30 @@ internal sealed class ScheduleWindow : Window
     {
         _loading=true;_dirty=false;
         _draft=JsonSerializer.Deserialize<PetSchedule>(JsonSerializer.Serialize(value))!;
-        var s=_draft;_editor.Children.Clear();_offsets.Clear();
-        _editor.Children.Add(Note("변경사항은 저장 버튼을 눌러야 적용됩니다. 시간은 Windows 로컬 시간 기준입니다."));
-        _editor.Children.Add(Caption("스케줄 이름"));_editor.Children.Add(TextField(s.Name,v=>s.Name=v,80));
-        _editor.Children.Add(Toggle("스케줄 활성화",s.Enabled,v=>s.Enabled=v));
-        _editor.Children.Add(Caption("스케줄 유형"));
+        var s=_draft;_editor.Children.Clear();_offsets.Clear();_rawOffsets.Clear();_summaries.Clear();_preview=null;_alerts=null;
+        var basic=new StackPanel{Margin=new Thickness(8)};var timing=new StackPanel{Margin=new Thickness(8)};var notifications=new StackPanel{Margin=new Thickness(8)};
+        var tabs=new TabControl();tabs.Items.Add(Tab("기본 정보",basic));tabs.Items.Add(Tab("실행 일정",timing));tabs.Items.Add(Tab("알림 설정",notifications));
+        _editor.Children.Add(tabs);
+        basic.Children.Add(Note("변경사항은 저장 버튼을 눌러야 적용됩니다. 시간은 Windows 로컬 시간 기준입니다."));
+        basic.Children.Add(Caption("스케줄 이름"));basic.Children.Add(TextField(s.Name,v=>s.Name=v,80));
+        basic.Children.Add(Toggle("스케줄 활성화",s.Enabled,v=>s.Enabled=v));
+        basic.Children.Add(Caption("스케줄 유형"));
         var range=new StackPanel();
-        var type=Choose(new[]{new Choice<bool>(false,"시점형 · 알림"),new Choice<bool>(true,"구간형 · 행동 및 알림")},s.Range,v=>{
+        var type=Choose(new[]{new Choice<bool>(false,"특정 시간 알림"),new Choice<bool>(true,"시간 구간 · 행동 및 알림")},s.Range,v=>{
             s.Range=v;range.Visibility=v?Visibility.Visible:Visibility.Collapsed;
             if(!v)foreach(var a in s.Alerts)a.AtEnd=false;
             RebuildAlerts();
         });
-        _editor.Children.Add(type);
-        _editor.Children.Add(Caption("시작 / 실행 시간 (HH:mm)"));
-        _start=TextField(TimeText(s.Start),max:5);_editor.Children.Add(_start);
-        _editor.Children.Add(Caption("반복 요일"));
+        basic.Children.Add(type);
+        var startPanel=new StackPanel();startPanel.Children.Add(Caption("시작 / 실행 (HH:mm)"));
+        _start=TextField(TimeText(s.Start),max:5);startPanel.Children.Add(_start);
+        var endPanel=new StackPanel{Visibility=s.Range?Visibility.Visible:Visibility.Collapsed};endPanel.Children.Add(Caption("종료 (HH:mm)"));
+        _end=TextField(TimeText(s.End),max:5);endPanel.Children.Add(_end);
+        type.SelectionChanged+=(_,_)=>endPanel.Visibility=s.Range?Visibility.Visible:Visibility.Collapsed;
+        timing.Children.Add(Pair(startPanel,endPanel));
+        timing.Children.Add(Caption("반복 요일"));
         var days=new WrapPanel();foreach(int i in new[]{1,2,3,4,5,6,0}){int bit=1<<i;days.Children.Add(Toggle(DayNames[i],(s.Days&bit)!=0,v=>s.Days=v?s.Days|bit:s.Days&~bit));}
-        _editor.Children.Add(days);
-        range.Children.Add(Caption("종료 시간 (HH:mm)"));
-        _end=TextField(TimeText(s.End),max:5);range.Children.Add(_end);
+        timing.Children.Add(days);
         range.Children.Add(Note("종료 시간이 시작보다 이르면 다음 날 종료합니다."));
         range.Children.Add(Caption("구간 내 행동"));
         range.Children.Add(Choose(new[]{new Choice<ScheduleMode>(ScheduleMode.General,"일반 · 기존 자율 행동"),
@@ -142,30 +175,31 @@ internal sealed class ScheduleWindow : Window
             }));
         }
         targets.IsEnabled=!s.AllPets;range.Children.Add(targets);
-        range.Visibility=s.Range?Visibility.Visible:Visibility.Collapsed;_editor.Children.Add(range);
-        _editor.Children.Add(Caption("알림 수행 대상"));
+        range.Visibility=s.Range?Visibility.Visible:Visibility.Collapsed;timing.Children.Add(range);
+        timing.Children.Add(Caption("다음 실행 예정"));_preview=Note("");timing.Children.Add(_preview);
+        notifications.Children.Add(Caption("알림 수행 대상"));
         var alertPets=new List<Choice<string>>{new("","선택된 펫 없음")};
         alertPets.AddRange(_pets.Pets.Select(p=>new Choice<string>(p.Config.InstanceId,p.Config.Name+" · "+p.Config.InstanceId[..8])));
         if(!string.IsNullOrEmpty(s.AlertPetId) && !alertPets.Any(p=>p.Value==s.AlertPetId))alertPets.Add(new(s.AlertPetId,"삭제된 펫"));
         var petChoice=Choose(alertPets,s.AlertPetId??"",v=>s.AlertPetId=v);
         petChoice.IsEnabled=s.Target==AlertTarget.Selected;
-        _editor.Children.Add(Choose(new[]{new Choice<AlertTarget>(AlertTarget.Random,"활성 펫 중 무작위 1마리"),
+        notifications.Children.Add(Choose(new[]{new Choice<AlertTarget>(AlertTarget.Random,"활성 펫 중 무작위 1마리"),
             new Choice<AlertTarget>(AlertTarget.Selected,"지정 펫"),new Choice<AlertTarget>(AlertTarget.All,"전체 펫 · 순차 알림")},s.Target,v=>{s.Target=v;petChoice.IsEnabled=v==AlertTarget.Selected;}));
-        _editor.Children.Add(petChoice);
-        _editor.Children.Add(Caption("사전 / 정시 / 종료 알림"));
-        _editor.Children.Add(Note("0분 전 = 정시. 알림을 모두 삭제하면 행동 제어만 적용됩니다. 치환: {name}, {remaining}, {time}"));
-        _alerts=new StackPanel();_editor.Children.Add(_alerts);RebuildAlerts();
-        _editor.Children.Add(Button("＋ 알림 추가",()=>{
+        notifications.Children.Add(petChoice);
+        notifications.Children.Add(Caption("사전 / 정시 / 종료 알림"));
+        notifications.Children.Add(Note("0분 전 = 정시. 알림을 모두 삭제하면 행동 제어만 적용됩니다. 치환: {name}, {remaining}, {time}"));
+        _alerts=new StackPanel();notifications.Children.Add(_alerts);RebuildAlerts();
+        notifications.Children.Add(Button("＋ 알림 추가",()=>{
             if(s.Alerts.Count>=12){MessageBox.Show(this,"알림은 최대 12개입니다.");return;}
             s.Alerts.Add(new ScheduleAlert{MinutesBefore=5,Message="{name}까지 {remaining}분 남았어요!"});Changed();RebuildAlerts();
         }));
-        _loading=false;
+        _loading=false;UpdatePreview();UpdateSummaries();
     }
     private void RebuildAlerts()
     {
         if(_alerts==null || _draft==null)return;
-        foreach(var (a,box) in _offsets)if(int.TryParse(box.Text,out int offset))a.MinutesBefore=offset;
-        _offsets.Clear();_alerts.Children.Clear();
+        foreach(var (a,box) in _offsets)if(_draft.Alerts.Contains(a))_rawOffsets[a]=box.Text;
+        _offsets.Clear();_summaries.Clear();_alerts.Children.Clear();
         foreach(var a in _draft.Alerts)
         {
             var panel=new StackPanel();
@@ -174,15 +208,19 @@ internal sealed class ScheduleWindow : Window
             DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);
             row.Children.Add(Caption("알림"));panel.Children.Add(row);
             if(_draft.Range)panel.Children.Add(Choose(new[]{new Choice<bool>(false,"시작 기준"),new Choice<bool>(true,"종료 기준")},a.AtEnd,v=>a.AtEnd=v));
-            var offset=TextField(a.MinutesBefore.ToString(CultureInfo.InvariantCulture),max:5);
+            var offset=TextField(_rawOffsets.TryGetValue(a,out var raw)?raw:a.MinutesBefore.ToString(CultureInfo.InvariantCulture),max:5);
             panel.Children.Add(Caption("몇 분 전 (0~10080)"));panel.Children.Add(offset);_offsets.Add((a,offset));
             panel.Children.Add(Choose(new[]{new Choice<AlertStrength>(AlertStrength.Normal,"일반 · 말풍선"),
                 new Choice<AlertStrength>(AlertStrength.Emphasis,"강조 · 우측 하단 확대"),new Choice<AlertStrength>(AlertStrength.Focus,"집중 · 화면 중앙 확대")},a.Strength,v=>a.Strength=v));
             panel.Children.Add(Actions(a.Action,v=>a.Action=v));
-            panel.Children.Add(TextField(a.Message,v=>a.Message=v));
+            var message=TextField(a.Message,v=>a.Message=v);panel.Children.Add(message);
+            var tokens=new WrapPanel();foreach(var token in new[]{"{name}","{remaining}","{time}"})tokens.Children.Add(Button(token,()=>{if(message.Text.Length-message.SelectionLength+token.Length<=message.MaxLength){int pos=message.SelectionStart;message.SelectedText=token;message.SelectionStart=pos+token.Length;message.Focus();}}));panel.Children.Add(tokens);
             panel.Children.Add(Toggle("알림음 사용",a.Sound,v=>a.Sound=v));
-            _alerts.Children.Add(new Border{BorderBrush=Brushes.LightGray,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),Padding=new Thickness(8),Margin=new Thickness(0,0,0,7),Child=panel});
+            var summary=new TextBlock{TextWrapping=TextWrapping.Wrap,MaxWidth=430};_summaries[a]=summary;
+            var expander=new Expander{Header=summary,Content=panel,IsExpanded=_draft.Alerts.Count==1};
+            _alerts.Children.Add(new Border{BorderBrush=Brushes.LightGray,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),Padding=new Thickness(8),Margin=new Thickness(0,0,0,7),Child=expander});
         }
+        UpdateSummaries();
     }
     private void Save()
     {
