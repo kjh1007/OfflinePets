@@ -45,13 +45,14 @@ internal sealed class ScheduleWindow : Window
         {
             var session=s.Sessions[i];int index=i;
             if(!_sessionText.TryGetValue(session,out var raw))_sessionText[session]=raw=(TimeText(session.Start),TimeText(session.End));
-            var row=new DockPanel{Margin=new Thickness(0,3,0,3)};
-            var buttons=new StackPanel{Orientation=Orientation.Horizontal};
+            var row=new StackPanel{Margin=new Thickness(0,3,0,3)};
+            var buttons=new WrapPanel();
             var up=Button("↑",()=>{(s.Sessions[index-1],s.Sessions[index])=(s.Sessions[index],s.Sessions[index-1]);RebuildSessions();Changed();});up.IsEnabled=index>0;
             var down=Button("↓",()=>{(s.Sessions[index+1],s.Sessions[index])=(s.Sessions[index],s.Sessions[index+1]);RebuildSessions();Changed();});down.IsEnabled=index<s.Sessions.Count-1;
             var remove=Button("삭제",()=>{s.Sessions.Remove(session);_sessionText.Remove(session);RebuildSessions();Changed();});remove.IsEnabled=s.Sessions.Count>2;
-            up.Padding=down.Padding=remove.Padding=new Thickness(7,5,7,5);buttons.Children.Add(up);buttons.Children.Add(down);buttons.Children.Add(remove);DockPanel.SetDock(buttons,Dock.Right);row.Children.Add(buttons);
-            var title=Caption($"{i+1}주");title.MinWidth=42;DockPanel.SetDock(title,Dock.Left);row.Children.Add(title);
+            up.Padding=down.Padding=remove.Padding=new Thickness(7,5,7,5);
+            var title=Caption($"{i+1}주");title.MinWidth=42;buttons.Children.Add(title);
+            buttons.Children.Add(up);buttons.Children.Add(down);buttons.Children.Add(remove);row.Children.Add(buttons);
             var start=TextField(raw.Start,v=>_sessionText[session]=(v,_sessionText[session].End),5);
             var end=TextField(raw.End,v=>_sessionText[session]=(_sessionText[session].Start,v),5);
             if(s.Range)row.Children.Add(Pair(start,end));else row.Children.Add(start);
@@ -70,30 +71,46 @@ internal sealed class ScheduleWindow : Window
     public ScheduleWindow(ScheduleManager manager,PetManager pets)
     {
         _manager=manager;_pets=pets;
-        Title="OfflinePets · 스케줄 관리";Width=940;Height=720;MinWidth=740;MinHeight=520;
+        Title="OfflinePets · 스케줄 관리";Width=940;Height=720;MinWidth=600;MinHeight=360;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         FontFamily=new FontFamily("Malgun Gothic, Segoe UI");FontSize=13;ManagementTheme.Attach(this);
+        Loaded+=(_,_)=>FitInitialWindow();
         var shell=new DockPanel{Margin=new Thickness(18)};
         var header=new StackPanel{Margin=new Thickness(2,4,0,16)};
         var title=new TextBlock{Text="스케줄 관리"};title.SetResourceReference(FrameworkElement.StyleProperty,"PetTitle");header.Children.Add(title);
         header.Children.Add(Note("하루의 흐름을 펫과 함께 관리하세요."));
         DockPanel.SetDock(header,Dock.Top);shell.Children.Add(header);
         var root=new Grid();shell.Children.Add(root);
-        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(225)});
+        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(180)});
         root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         var left=new DockPanel{Margin=new Thickness(0,0,12,0)};
         var add=Button("＋ 새 스케줄",()=>{if(CanDiscard())NewDraft();});ManagementTheme.UsePrimary(add);
         DockPanel.SetDock(add,Dock.Top);left.Children.Add(add);
         _list.DisplayMemberPath="Text";_list.SelectionChanged+=SelectSchedule;left.Children.Add(_list);var sidebar=ManagementTheme.Card(left,true);sidebar.Padding=new Thickness(10);sidebar.Margin=new Thickness(0,0,12,0);left.Margin=new Thickness(0);root.Children.Add(sidebar);
         var right=new DockPanel();
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        footer.Children.Add(Note("Windows 로컬 시간 · 저장 후 적용"));var delete=Button("삭제",Delete);ManagementTheme.UseDanger(delete);footer.Children.Add(delete);
-        footer.Children.Add(Button("취소",()=>{if(CanDiscard()){var saved=_manager.Items.FirstOrDefault(x=>x.Id==_draft?.Id);if(saved==null)NewDraft();else Load(saved);}}));var save=Button("저장",Save);ManagementTheme.UsePrimary(save);footer.Children.Add(save);
+        var footer=new StackPanel{Margin=new Thickness(0,4,0,0)};
+        var footerNote=Note("Windows 로컬 시간 · 저장 후 적용");footerNote.HorizontalAlignment=HorizontalAlignment.Right;footerNote.Margin=new Thickness(0,0,6,0);footer.Children.Add(footerNote);
+        var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
+        var delete=Button("삭제",Delete);ManagementTheme.UseDanger(delete);actions.Children.Add(delete);
+        actions.Children.Add(Button("취소",()=>{if(CanDiscard()){var saved=_manager.Items.FirstOrDefault(x=>x.Id==_draft?.Id);if(saved==null)NewDraft();else Load(saved);}}));var save=Button("저장",Save);ManagementTheme.UsePrimary(save);actions.Children.Add(save);
+        footer.Children.Add(actions);
         DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);
         var editorCard=ManagementTheme.Card(_editor);editorCard.Padding=new Thickness(12);right.Children.Add(editorCard);
         Grid.SetColumn(right,1);root.Children.Add(right);Content=shell;
         Closing+=(_,e)=>{if(!CanDiscard())e.Cancel=true;};
         NewDraft();
+    }
+    // Screen.WorkingArea is in physical pixels; WPF sizes are device-independent.
+    internal static Size FitSize(double width,double height,Size workArea,double dpiX,double dpiY)
+        =>new(Math.Min(width,Math.Max(1,workArea.Width/dpiX)),Math.Min(height,Math.Max(1,workArea.Height/dpiY)));
+    private void FitInitialWindow()
+    {
+        var handle=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var work=System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+        var dpi=VisualTreeHelper.GetDpi(this);
+        var available=FitSize(double.PositiveInfinity,double.PositiveInfinity,new Size(work.Width,work.Height),dpi.DpiScaleX,dpi.DpiScaleY);
+        MinWidth=Math.Min(MinWidth,available.Width);MinHeight=Math.Min(MinHeight,available.Height);
+        Width=Math.Min(Width,available.Width);Height=Math.Min(Height,available.Height);
     }
     private static Button Button(string text,Action click)
     {

@@ -114,6 +114,8 @@ internal static class SelfTest
         var list=new System.Windows.Controls.ListBox();list.Items.Add("점심시간");list.SelectedIndex=0;
         var tabs=new System.Windows.Controls.TabControl();
         tabs.Items.Add(new System.Windows.Controls.TabItem{Header="기본 정보",Content=new System.Windows.Controls.TextBlock{Text="OfflinePets"}});
+        tabs.Items.Add(new System.Windows.Controls.TabItem{Header="실행 일정",Content=new System.Windows.Controls.TextBlock{Text="Timing"}});
+        tabs.Items.Add(new System.Windows.Controls.TabItem{Header="알림 설정",Content=new System.Windows.Controls.TextBlock{Text="Alerts"}});
         foreach(var control in new System.Windows.Controls.Control[]{text,button,toggle,day,list,tabs})panel.Children.Add(control);
         window.Content=UI.ManagementTheme.Card(panel,true);
         try
@@ -123,6 +125,24 @@ internal static class SelfTest
             check(text.Template.FindName("PART_ContentHost",text)!=null,"Rounded text input retains WPF editing host");
             check(button.ActualWidth>0 && toggle.ActualHeight>0 && day.ActualHeight>0 && list.ActualHeight>0 && tabs.ActualHeight>0,
                 "Styled controls measure and arrange at minimum window size");
+            // A constrained header must wrap rather than clip the selected rounded tab.
+            tabs.Width=180;
+            for(int index=0;index<tabs.Items.Count;index++)
+            {
+                tabs.SelectedIndex=index;window.UpdateLayout();
+                foreach(System.Windows.Controls.TabItem tab in tabs.Items)
+                {
+                    var bounds=tab.TransformToAncestor(tabs).TransformBounds(new System.Windows.Rect(tab.RenderSize));
+                    check(bounds.Left>=-1 && bounds.Top>=-1 && bounds.Right<=tabs.ActualWidth+1 && bounds.Bottom<=tabs.ActualHeight+1,
+                        "Compact tab header remains inside control: "+index+"/"+tab.Header);
+                }
+                check(tabs.SelectedContent==((System.Windows.Controls.TabItem)tabs.Items[index]).Content,"Compact tab selection preserves content");
+            }
+            check(tabs.Template.FindName("HeaderPanel",tabs) is System.Windows.Controls.WrapPanel,"Tab headers use non-overlapping wrap layout");
+            var compact=UI.ScheduleWindow.FitSize(940,720,new System.Windows.Size(1366,728),1.5,1.5);
+            check(compact.Width<=1366/1.5 && compact.Height<=728/1.5,"Schedule window fits 150 percent laptop work area");
+            var full=UI.ScheduleWindow.FitSize(940,720,new System.Windows.Size(1920,1040),1,1);
+            check(full.Width==940 && full.Height==720,"Schedule window keeps preferred size on large displays");
             toggle.IsChecked=false;day.IsChecked=false;window.UpdateLayout();
             check(toggle.IsChecked==false && day.IsChecked==false && text.Text=="12:20","Styled controls preserve selection and text state");
             var history=new UI.UpdateHistoryWindow(window,"## v0.5.0 — 2026-12-02\n- 테스트");

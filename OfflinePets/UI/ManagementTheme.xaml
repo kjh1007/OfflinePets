@@ -125,9 +125,16 @@
  <Style TargetType="TabControl">
   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
   <Setter Property="Padding" Value="0,10,0,0"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl">
+   <Grid KeyboardNavigation.TabNavigation="Local">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <WrapPanel x:Name="HeaderPanel" IsItemsHost="True" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained" Margin="0,0,0,4"/>
+    <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent" Margin="{TemplateBinding Padding}" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+   </Grid>
+  </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style TargetType="TabItem">
-  <Setter Property="Foreground" Value="{DynamicResource PetMuted}"/><Setter Property="Padding" Value="14,9"/><Setter Property="Margin" Value="2"/>
+  <Setter Property="Foreground" Value="{DynamicResource PetMuted}"/><Setter Property="Padding" Value="14,9"/><Setter Property="Margin" Value="2"/><Setter Property="MinHeight" Value="34"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
    <Border x:Name="shell" CornerRadius="14" BorderBrush="Transparent" BorderThickness="1" Background="{DynamicResource PetField}" Padding="{TemplateBinding Padding}">
     <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
