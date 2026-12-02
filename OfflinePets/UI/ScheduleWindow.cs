@@ -20,6 +20,45 @@ internal sealed class ScheduleWindow : Window
     private TextBox? _start,_end;
     private StackPanel? _alerts;
     private TextBlock? _preview;
+    private StackPanel? _sessionPanel;
+    private DatePicker? _anchor;
+    private readonly Dictionary<ScheduleSession,(string Start,string End)> _sessionText=new();
+    private static DateTime Monday(DateTime day)=>day.Date.AddDays(-((int)day.DayOfWeek+6)%7);
+    private bool ReadSessions()
+    {
+        if(_draft==null || !_draft.Rotation)return true;
+        if(_anchor?.SelectedDate is not DateTime date || date.DayOfWeek!=DayOfWeek.Monday || date.Year<1900 || date.Year>9990)return false;
+        _draft.RotationStart=date.Date;
+        if(_draft.Sessions.Count<2 || _draft.Sessions.Count>52)return false;
+        foreach(var session in _draft.Sessions)
+        {
+            if(!_sessionText.TryGetValue(session,out var raw) || !ParseTime(raw.Start,out int start) || !ParseTime(raw.End,out int end) || (_draft.Range && start==end))return false;
+            session.Start=start;session.End=end;
+        }
+        return true;
+    }
+    private void RebuildSessions()
+    {
+        if(_sessionPanel==null || _draft==null)return;
+        var s=_draft;_sessionPanel.Children.Clear();
+        for(int i=0;i<s.Sessions.Count;i++)
+        {
+            var session=s.Sessions[i];int index=i;
+            if(!_sessionText.TryGetValue(session,out var raw))_sessionText[session]=raw=(TimeText(session.Start),TimeText(session.End));
+            var row=new DockPanel{Margin=new Thickness(0,3,0,3)};
+            var buttons=new StackPanel{Orientation=Orientation.Horizontal};
+            var up=Button("↑",()=>{(s.Sessions[index-1],s.Sessions[index])=(s.Sessions[index],s.Sessions[index-1]);RebuildSessions();Changed();});up.IsEnabled=index>0;
+            var down=Button("↓",()=>{(s.Sessions[index+1],s.Sessions[index])=(s.Sessions[index],s.Sessions[index+1]);RebuildSessions();Changed();});down.IsEnabled=index<s.Sessions.Count-1;
+            var remove=Button("삭제",()=>{s.Sessions.Remove(session);_sessionText.Remove(session);RebuildSessions();Changed();});remove.IsEnabled=s.Sessions.Count>2;
+            buttons.Children.Add(up);buttons.Children.Add(down);buttons.Children.Add(remove);DockPanel.SetDock(buttons,Dock.Right);row.Children.Add(buttons);
+            var title=Caption($"{i+1}주");title.MinWidth=42;DockPanel.SetDock(title,Dock.Left);row.Children.Add(title);
+            var start=TextField(raw.Start,v=>_sessionText[session]=(v,_sessionText[session].End),5);
+            var end=TextField(raw.End,v=>_sessionText[session]=(_sessionText[session].Start,v),5);
+            if(s.Range)row.Children.Add(Pair(start,end));else row.Children.Add(start);
+            _sessionPanel.Children.Add(row);
+        }
+        var add=Button("＋ 세션 추가",()=>{s.Sessions.Add(new ScheduleSession{Start=s.Start,End=s.End});RebuildSessions();Changed();});add.IsEnabled=s.Sessions.Count<52;_sessionPanel.Children.Add(add);
+    }
     private readonly Dictionary<ScheduleAlert,TextBlock> _summaries=new();
     private readonly Dictionary<ScheduleAlert,string> _rawOffsets=new();
     private readonly List<(ScheduleAlert Alert,TextBox Offset)> _offsets=new();
@@ -62,12 +101,23 @@ internal sealed class ScheduleWindow : Window
     private void UpdatePreview()
     {
         if(_preview==null || _draft==null || _start==null || _end==null)return;
-        if(!ParseTime(_start.Text,out int start) || (_draft.Range && !ParseTime(_end.Text,out _))){_preview.Text="시간 입력을 확인하세요.";return;}
-        ParseTime(_end.Text,out int end);
-        var now=DateTime.Now;
-        var lines=Enumerable.Range(0,15).Select(i=>now.Date.AddDays(i)).Where(d=>_draft.OccursOn(d) && d.AddMinutes(start)>=now).Take(5)
-            .Select(d=>d.ToString("MM/dd (ddd)")+"   "+TimeText(start)+(_draft.Range?" ~ "+TimeText(end)+(end<=start?" (+1일)":""):""));
-        _preview.Text=string.Join("\n",lines);if(_preview.Text.Length==0)_preview.Text="예정된 일정 없음";
+        var s=_draft;var now=DateTime.Now;
+        if(s.Rotation)
+        {
+            if(!ReadSessions()){_preview.Text="월요일 기준일 및 세션 시간을 확인하세요.";return;}
+            var week=Monday(now);if(week<s.RotationStart!.Value)week=s.RotationStart.Value;
+            var lines=Enumerable.Range(0,4).Select(i=>week.AddDays(i*7)).Select(d=>d.ToString("MM/dd")+" 주간 · "+(s.SessionIndex(d)+1)+"주차   "+TimeText(s.StartMinutes(d))+(s.Range?" ~ "+TimeText(s.EndMinutes(d))+(s.EndMinutes(d)<=s.StartMinutes(d)?" (+1일)":""):""));
+            _preview.Text=string.Join("\n",lines);
+        }
+        else
+        {
+            if(!ParseTime(_start.Text,out int start) || (s.Range && (!ParseTime(_end.Text,out _) || _start.Text==_end.Text))){_preview.Text="시간 입력을 확인하세요.";return;}
+            ParseTime(_end.Text,out int end);
+            var lines=Enumerable.Range(0,15).Select(i=>now.Date.AddDays(i)).Where(d=>s.OccursOn(d) && d.AddMinutes(start)>=now).Take(5)
+                .Select(d=>d.ToString("MM/dd (ddd)")+"   "+TimeText(start)+(s.Range?" ~ "+TimeText(end)+(end<=start?" (+1일)":""):""));
+            _preview.Text=string.Join("\n",lines);if(_preview.Text.Length==0)_preview.Text="예정된 일정 없음";
+        }
+        if(s.Days==0)_preview.Text="반복 요일을 선택하세요.";
         if(!_draft.Enabled)_preview.Text="비활성화됨\n"+_preview.Text;
     }
     private void UpdateSummaries()
@@ -89,7 +139,7 @@ internal sealed class ScheduleWindow : Window
     {
         _selecting=true;
         _list.ItemsSource=_manager.Items.OrderBy(s=>s.Start).ThenBy(s=>s.Name).Select(s=>new ScheduleRow(s.Id,
-            (s.Enabled?"":"[꺼짐] ")+s.Name+"\n"+TimeText(s.Start)+(s.Range?" ~ "+TimeText(s.End):"")+" · "+string.Join(" ",Enumerable.Range(0,7).Where(i=>(s.Days&(1<<i))!=0).Select(i=>DayNames[i])))).ToArray();
+            (s.Enabled?"":"[꺼짐] ")+s.Name+"\n"+(s.Rotation?$"{s.Sessions.Count}주 순환":TimeText(s.Start)+(s.Range?" ~ "+TimeText(s.End):""))+" · "+string.Join(" ",Enumerable.Range(0,7).Where(i=>(s.Days&(1<<i))!=0).Select(i=>DayNames[i])))).ToArray();
         _list.SelectedItem=_list.Items.Cast<ScheduleRow>().FirstOrDefault(x=>x.Id==selected);
         _selecting=false;
     }
@@ -134,7 +184,7 @@ internal sealed class ScheduleWindow : Window
     {
         _loading=true;_dirty=false;
         _draft=JsonSerializer.Deserialize<PetSchedule>(JsonSerializer.Serialize(value))!;
-        var s=_draft;_editor.Children.Clear();_offsets.Clear();_rawOffsets.Clear();_summaries.Clear();_preview=null;_alerts=null;
+        var s=_draft;_editor.Children.Clear();_offsets.Clear();_rawOffsets.Clear();_summaries.Clear();_preview=null;_alerts=null;_sessionPanel=null;_anchor=null;_sessionText.Clear();
         var basic=new StackPanel{Margin=new Thickness(8)};var timing=new StackPanel{Margin=new Thickness(8)};var notifications=new StackPanel{Margin=new Thickness(8)};
         var tabs=new TabControl();tabs.Items.Add(Tab("기본 정보",basic));tabs.Items.Add(Tab("실행 일정",timing));tabs.Items.Add(Tab("알림 설정",notifications));
         _editor.Children.Add(tabs);
@@ -146,7 +196,7 @@ internal sealed class ScheduleWindow : Window
         var type=Choose(new[]{new Choice<bool>(false,"특정 시간 알림"),new Choice<bool>(true,"시간 구간 · 행동 및 알림")},s.Range,v=>{
             s.Range=v;range.Visibility=v?Visibility.Visible:Visibility.Collapsed;
             if(!v)foreach(var a in s.Alerts)a.AtEnd=false;
-            RebuildAlerts();
+            RebuildAlerts();RebuildSessions();
         });
         basic.Children.Add(type);
         var startPanel=new StackPanel();startPanel.Children.Add(Caption("시작 / 실행 (HH:mm)"));
@@ -154,7 +204,21 @@ internal sealed class ScheduleWindow : Window
         var endPanel=new StackPanel{Visibility=s.Range?Visibility.Visible:Visibility.Collapsed};endPanel.Children.Add(Caption("종료 (HH:mm)"));
         _end=TextField(TimeText(s.End),max:5);endPanel.Children.Add(_end);
         type.SelectionChanged+=(_,_)=>endPanel.Visibility=s.Range?Visibility.Visible:Visibility.Collapsed;
-        timing.Children.Add(Pair(startPanel,endPanel));
+        var weekly=Pair(startPanel,endPanel);
+        var rotation=new StackPanel();
+        var repeat=Choose(new[]{new Choice<bool>(false,"매주 같은 시간"),new Choice<bool>(true,"주간 순환 반복")},s.Rotation,v=>{
+            s.Rotation=v;weekly.Visibility=v?Visibility.Collapsed:Visibility.Visible;rotation.Visibility=v?Visibility.Visible:Visibility.Collapsed;
+            if(v && s.Sessions.Count==0){s.Sessions.Add(new(){Start=s.Start,End=s.End});s.Sessions.Add(new(){Start=s.Start,End=s.End});}
+            RebuildSessions();
+        });
+        timing.Children.Add(Caption("반복 방식"));timing.Children.Add(repeat);timing.Children.Add(weekly);
+        weekly.Visibility=s.Rotation?Visibility.Collapsed:Visibility.Visible;
+        rotation.Children.Add(Caption("순환 기준일 (월요일)"));
+        _anchor=new DatePicker{SelectedDate=s.RotationStart??Monday(DateTime.Now),Margin=new Thickness(0,0,0,4)};
+        _anchor.SelectedDateChanged+=(_,_)=>Changed();rotation.Children.Add(_anchor);
+        rotation.Children.Add(Note("기준 주부터 세션 순서대로 매주 전환됩니다. 기준일 이전에는 실행하지 않습니다. 구간은 시작 / 종료 순서입니다."));
+        _sessionPanel=new StackPanel();rotation.Children.Add(_sessionPanel);RebuildSessions();
+        rotation.Visibility=s.Rotation?Visibility.Visible:Visibility.Collapsed;timing.Children.Add(rotation);
         timing.Children.Add(Caption("반복 요일"));
         var days=new WrapPanel();foreach(int i in new[]{1,2,3,4,5,6,0}){int bit=1<<i;days.Children.Add(Toggle(DayNames[i],(s.Days&bit)!=0,v=>s.Days=v?s.Days|bit:s.Days&~bit));}
         timing.Children.Add(days);
@@ -227,8 +291,16 @@ internal sealed class ScheduleWindow : Window
         if(_draft==null)return;
         try
         {
-            if(!ParseTime(_start!.Text,out int start) || !ParseTime(_end!.Text,out int end))throw new FormatException("시간은 HH:mm 형식으로 입력하세요.");
-            _draft.Start=start;_draft.End=end;
+            if(_draft.Rotation)
+            {
+                if(!ReadSessions())throw new FormatException("순환 기준일은 월요일, 시간은 HH:mm 형식으로 입력하세요.");
+                _draft.Start=_draft.Sessions[0].Start;_draft.End=_draft.Sessions[0].End;
+            }
+            else
+            {
+                if(!ParseTime(_start!.Text,out int start) || !ParseTime(_end!.Text,out int end))throw new FormatException("시간은 HH:mm 형식으로 입력하세요.");
+                _draft.Start=start;_draft.End=end;
+            }
             foreach(var (a,box) in _offsets){if(!int.TryParse(box.Text,out int n))throw new FormatException("알림 시간을 숫자로 입력하세요.");a.MinutesBefore=n;}
             if(!_draft.Range)foreach(var a in _draft.Alerts)a.AtEnd=false;
             _draft.Name=_draft.Name.Trim();
@@ -238,6 +310,7 @@ internal sealed class ScheduleWindow : Window
                 MessageBox.Show(this,"같은 펫에 적용되는 구간 스케줄이 겹칩니다. 최근 시작된 스케줄이 우선합니다. 저장할까요?","스케줄 중복",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
             // Persist an independent object; editing the next draft must not mutate active state.
             var saved=JsonSerializer.Deserialize<PetSchedule>(JsonSerializer.Serialize(_draft))!;
+            if(!saved.Rotation){saved.Sessions.Clear();saved.RotationStart=null;}
             list.Add(saved);_manager.Replace(list);_dirty=false;RefreshList(saved.Id);Load(saved);
         }
         catch(Exception ex){MessageBox.Show(this,ex.Message,"스케줄 저장 실패",MessageBoxButton.OK,MessageBoxImage.Warning);}
