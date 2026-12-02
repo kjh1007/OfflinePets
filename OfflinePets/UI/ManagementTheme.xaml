@@ -2,7 +2,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <SolidColorBrush x:Key="PetBackground" Color="#F2F4F6"/>
  <SolidColorBrush x:Key="PetSurface" Color="#FFFFFF"/>
- <SolidColorBrush x:Key="PetGlass" Color="#EFFFFFFF"/>
+ <LinearGradientBrush x:Key="PetGlass" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#F5FFFFFF" Offset="0"/><GradientStop Color="#CFFFFFFF" Offset=".55"/><GradientStop Color="#DFF5F8FC" Offset="1"/></LinearGradientBrush>
  <SolidColorBrush x:Key="PetText" Color="#191F28"/>
  <SolidColorBrush x:Key="PetMuted" Color="#4E5968"/>
  <SolidColorBrush x:Key="PetField" Color="#F2F4F6"/>
@@ -48,6 +48,10 @@
   <Setter Property="BorderBrush" Value="{DynamicResource PetAccent}"/>
   <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource PetAccentHover}"/></Trigger></Style.Triggers>
  </Style>
+ <Style x:Key="PetNavSelected" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+  <Setter Property="Background" Value="{DynamicResource PetSelected}"/><Setter Property="Foreground" Value="{DynamicResource PetAccent}"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource PetAccent}"/>
+ </Style>
  <Style x:Key="PetDangerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
   <Setter Property="Foreground" Value="{DynamicResource PetDanger}"/>
  </Style>
@@ -78,6 +82,20 @@
     <Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="{DynamicResource PetAccent}"/><Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource PetAccent}"/><Setter TargetName="thumb" Property="Fill" Value="{DynamicResource PetOnAccent}"/><Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/></Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="track" Property="BorderThickness" Value="2"/><Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource PetText}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="track" Property="Opacity" Value=".5"/><Setter Property="Foreground" Value="{DynamicResource PetMuted}"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style x:Key="PetDay" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+  <Setter Property="Margin" Value="0,4,5,4"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+   <Border x:Name="shell" Width="36" Height="34" CornerRadius="12" Background="{DynamicResource PetField}" BorderBrush="{DynamicResource PetLine}" BorderThickness="1">
+    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsChecked" Value="True"><Setter TargetName="shell" Property="Background" Value="{DynamicResource PetAccent}"/><Setter Property="Foreground" Value="{DynamicResource PetOnAccent}"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="shell" Property="BorderBrush" Value="{DynamicResource PetAccent}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="shell" Property="BorderBrush" Value="{DynamicResource PetText}"/><Setter TargetName="shell" Property="BorderThickness" Value="2"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="shell" Property="Opacity" Value=".55"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
