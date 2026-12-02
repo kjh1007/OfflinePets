@@ -15,7 +15,7 @@
     </StackPanel>
     <StackPanel>
      <TextBlock Text="관리" Foreground="{DynamicResource PetMuted}" FontWeight="SemiBold" Margin="6,0,0,8"/>
-     <Button x:Name="PetsNav" Content="나의 펫" Click="ShowPetsPage" Style="{DynamicResource PetPrimary}" Margin="0,0,0,6"/>
+     <Button x:Name="PetsNav" Content="나의 펫" Click="ShowPetsPage" Style="{DynamicResource PetNavSelected}" Margin="0,0,0,6"/>
      <Button Content="스케줄 관리" Click="OpenSchedules" Margin="0,0,0,6"/>
      <Button x:Name="SettingsNav" Content="환경설정" Click="ShowSettingsPage"/>
     </StackPanel>
