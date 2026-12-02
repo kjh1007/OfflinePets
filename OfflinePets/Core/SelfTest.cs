@@ -143,21 +143,30 @@ internal static class SelfTest
             {
                 list.Width=width;window.UpdateLayout();
                 var item=(System.Windows.Controls.ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
-                var nameLine=FindVisual<System.Windows.Controls.TextBlock>(item,"ScheduleName");
-                var detailLine=FindVisual<System.Windows.Controls.TextBlock>(item,"ScheduleDetail");
+                var presenter=FindVisual<System.Windows.Controls.ContentPresenter>(item);
+                check(presenter!=null && presenter.ContentTemplate!=null,"Schedule item uses its data template at width "+width);
+                var nameLine=presenter!.ContentTemplate.FindName("ScheduleName",presenter) as System.Windows.Controls.TextBlock;
+                var detailLine=presenter.ContentTemplate.FindName("ScheduleDetail",presenter) as System.Windows.Controls.TextBlock;
                 var scroll=FindVisual<System.Windows.Controls.ScrollViewer>(list);
                 check(scroll!=null && scroll.ScrollableWidth<=1 &&
                     scroll.ComputedHorizontalScrollBarVisibility!=System.Windows.Visibility.Visible,
                     "Schedule list has no horizontal scrolling at width "+width);
                 var bounds=item.TransformToAncestor(list).TransformBounds(new System.Windows.Rect(item.RenderSize));
                 check(bounds.Left>=-1 && bounds.Right<=list.ActualWidth+1,"Schedule card stays within sidebar at width "+width);
-                check(nameLine!=null && detailLine!=null && nameLine.ActualWidth<=item.ActualWidth &&
-                    detailLine.ActualWidth<=item.ActualWidth &&
-                    nameLine.TextTrimming==System.Windows.TextTrimming.CharacterEllipsis &&
+                check(nameLine!=null && detailLine!=null,"Schedule template creates both text lines at width "+width);
+                check(nameLine!.Text==longRow.Name && detailLine!.Text==longRow.Detail,
+                    "Schedule bindings preserve source text at width "+width);
+                check(nameLine.TextTrimming==System.Windows.TextTrimming.CharacterEllipsis &&
                     detailLine.TextTrimming==System.Windows.TextTrimming.CharacterEllipsis &&
-                    nameLine.Text==longRow.Name && detailLine.Text==longRow.Detail,
-                    "Schedule name and detail trim independently without changing source text");
-                check((nameLine!.Parent as System.Windows.FrameworkElement)?.ToolTip as string==longRow.FullText,
+                    nameLine.TextWrapping==System.Windows.TextWrapping.NoWrap && detailLine.TextWrapping==System.Windows.TextWrapping.NoWrap,
+                    "Schedule name and detail trim independently at width "+width);
+                foreach(var line in new[]{nameLine,detailLine})
+                {
+                    var lineBounds=line!.TransformToAncestor(item).TransformBounds(new System.Windows.Rect(line.RenderSize));
+                    check(line.ActualWidth>0 && lineBounds.Left>=-1 && lineBounds.Right<=item.ActualWidth+1,
+                        "Schedule text stays inside card at width "+width+": "+line.Name+" ("+lineBounds+" / "+item.ActualWidth+")");
+                }
+                check((nameLine.Parent as System.Windows.FrameworkElement)?.ToolTip as string==longRow.FullText,
                     "Schedule tooltip preserves full name and detail");
             }
             // A constrained header must wrap rather than clip the selected rounded tab.

@@ -73,17 +73,7 @@ internal sealed class ScheduleWindow : Window
         ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list,ScrollBarVisibility.Auto);
         list.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-        var content=new FrameworkElementFactory(typeof(StackPanel));
-        content.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding(nameof(ScheduleRow.FullText)));
-        foreach(var property in new[]{nameof(ScheduleRow.Name),nameof(ScheduleRow.Detail)})
-        {
-            var line=new FrameworkElementFactory(typeof(TextBlock),"Schedule"+property);
-            line.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(property));
-            line.SetValue(TextBlock.TextWrappingProperty,TextWrapping.NoWrap);
-            line.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
-            content.AppendChild(line);
-        }
-        list.ItemTemplate=new DataTemplate(typeof(ScheduleRow)){VisualTree=content};
+        list.SetResourceReference(ItemsControl.ItemTemplateProperty,"PetScheduleRow");
     }
     private sealed record Choice<T>(T Value,string Label);
     private static readonly string[] DayNames={"일","월","화","수","목","금","토"};
