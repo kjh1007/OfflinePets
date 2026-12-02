@@ -50,6 +50,46 @@ internal static class SelfTest
         var roundTrip=System.Text.Json.JsonSerializer.Deserialize<PetSchedule>(json)!;
         ScheduleRules.Validate(roundTrip);
         check(roundTrip.Id==s.Id && roundTrip.Alerts.Count==2 && roundTrip.AppliesTo(id),"Schedule settings round trip");
+        var anchor=new DateTime(2026,11,30);
+        var rotation=new PetSchedule{Rotation=true,RotationStart=anchor,Days=62,
+            Sessions=new(){new(){Start=740},new(){Start=700},new(){Start=720}},
+            Alerts=new(){new ScheduleAlert()}};
+        ScheduleRules.Validate(rotation);
+        for(int i=0;i<12;i++)
+        {
+            var date=anchor.AddDays(i*7);
+            var expected=new[]{740,700,720}[i%3];
+            check(rotation.StartAt(date)==date.AddMinutes(expected) && rotation.StartMinutes(date.AddDays(4))==expected,"Rotation week "+(i+1));
+            var fires=System.Linq.Enumerable.ToArray(ScheduleRules.Due(new[]{rotation},date,date.AddDays(1)));
+            check(fires.Length==1 && fires[0].EventAt==date.AddMinutes(expected),"Rotation reminder week "+(i+1));
+        }
+        check(!rotation.OccursOn(anchor.AddDays(-7)) && !rotation.OccursOn(anchor.AddDays(5)),"Rotation respects anchor and weekdays");
+        var restored=System.Text.Json.JsonSerializer.Deserialize<PetSchedule>(System.Text.Json.JsonSerializer.Serialize(rotation))!;
+        ScheduleRules.Validate(restored);
+        check(restored.SessionIndex(anchor.AddDays(70))==1 && restored.StartMinutes(anchor.AddDays(70))==700,"Rotation round trip after ten weeks");
+        var old=System.Text.Json.JsonSerializer.Deserialize<PetSchedule>("{\"Start\":700}")!;
+        ScheduleRules.Validate(old);
+        check(!old.Rotation && old.StartMinutes(anchor)==700,"Old JSON keeps weekly behavior");
+        rotation.Alerts[0].MinutesBefore=10080;
+        var prior=System.Linq.Enumerable.ToArray(ScheduleRules.Due(new[]{rotation},anchor.AddMinutes(739).AddDays(-7),anchor.AddMinutes(741).AddDays(-7)));
+        check(prior.Length==1 && prior[0].EventAt==anchor.AddMinutes(740),"Week-ahead reminder uses target session");
+        rotation.Range=true;rotation.Mode=ScheduleMode.Fixed;rotation.Days=1;
+        rotation.Sessions[0].Start=1320;rotation.Sessions[0].End=360;
+        rotation.Sessions[1].Start=720;rotation.Sessions[1].End=780;
+        rotation.Sessions[2].Start=780;rotation.Sessions[2].End=840;
+        rotation.Alerts[0].AtEnd=true;rotation.Alerts[0].MinutesBefore=0;
+        ScheduleRules.Validate(rotation);
+        var nextMonday=anchor.AddDays(7);
+        check(ScheduleRules.Active(new[]{rotation},id,nextMonday.AddHours(5))==rotation && ScheduleRules.Active(new[]{rotation},id,nextMonday.AddHours(6))==null,"Overnight rotation uses start-day session across week boundary");
+        var ends=System.Linq.Enumerable.ToArray(ScheduleRules.Due(new[]{rotation},nextMonday.AddHours(5),nextMonday.AddHours(6)));
+        check(ends.Length==1 && ends[0].EventAt==nextMonday.AddHours(6),"Overnight rotation end reminder");
+        var overlap=new PetSchedule{Range=true,Mode=ScheduleMode.Fixed,Days=2,Start=300,End=420};
+        check(ScheduleRules.Overlaps(rotation,overlap),"Rotation overlapping overnight interval");
+        overlap.Start=600;overlap.End=660;
+        check(!ScheduleRules.Overlaps(rotation,overlap),"Rotation nonoverlapping interval");
+        rotation.RotationStart=anchor.AddDays(1);
+        bool rejected=false;try{ScheduleRules.Validate(rotation);}catch(System.IO.InvalidDataException){rejected=true;}
+        check(rejected,"Non-Monday rotation anchor rejected");
         s.Enabled=false;
         check(ScheduleRules.Active(new[]{s},id,monday.AddHours(23))==null && !System.Linq.Enumerable.Any(ScheduleRules.Due(new[]{s},monday,monday.AddDays(1))),"Disabled schedule ignored");
     }
