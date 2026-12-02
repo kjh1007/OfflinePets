@@ -113,8 +113,8 @@ public partial class ManagerWindow : Window
     {
         PetsPage.Visibility=settings?Visibility.Collapsed:Visibility.Visible;
         SettingsPage.Visibility=settings?Visibility.Visible:Visibility.Collapsed;
-        if(settings){PetsNav.ClearValue(FrameworkElement.StyleProperty);ManagementTheme.UsePrimary(SettingsNav);}
-        else{SettingsNav.ClearValue(FrameworkElement.StyleProperty);ManagementTheme.UsePrimary(PetsNav);}
+        if(settings){PetsNav.ClearValue(FrameworkElement.StyleProperty);SettingsNav.SetResourceReference(FrameworkElement.StyleProperty,"PetNavSelected");}
+        else{SettingsNav.ClearValue(FrameworkElement.StyleProperty);PetsNav.SetResourceReference(FrameworkElement.StyleProperty,"PetNavSelected");}
     }
     private void OpenSchedules(object sender,RoutedEventArgs e)=>((App)Application.Current).ShowSchedules();
     private void ToggleHide(object sender,RoutedEventArgs e)=>_manager.SetHidden(!_manager.Settings.Hidden);
