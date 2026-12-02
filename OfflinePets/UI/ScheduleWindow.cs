@@ -50,7 +50,7 @@ internal sealed class ScheduleWindow : Window
             var up=Button("↑",()=>{(s.Sessions[index-1],s.Sessions[index])=(s.Sessions[index],s.Sessions[index-1]);RebuildSessions();Changed();});up.IsEnabled=index>0;
             var down=Button("↓",()=>{(s.Sessions[index+1],s.Sessions[index])=(s.Sessions[index],s.Sessions[index+1]);RebuildSessions();Changed();});down.IsEnabled=index<s.Sessions.Count-1;
             var remove=Button("삭제",()=>{s.Sessions.Remove(session);_sessionText.Remove(session);RebuildSessions();Changed();});remove.IsEnabled=s.Sessions.Count>2;
-            buttons.Children.Add(up);buttons.Children.Add(down);buttons.Children.Add(remove);DockPanel.SetDock(buttons,Dock.Right);row.Children.Add(buttons);
+            up.Padding=down.Padding=remove.Padding=new Thickness(7,5,7,5);buttons.Children.Add(up);buttons.Children.Add(down);buttons.Children.Add(remove);DockPanel.SetDock(buttons,Dock.Right);row.Children.Add(buttons);
             var title=Caption($"{i+1}주");title.MinWidth=42;DockPanel.SetDock(title,Dock.Left);row.Children.Add(title);
             var start=TextField(raw.Start,v=>_sessionText[session]=(v,_sessionText[session].End),5);
             var end=TextField(raw.End,v=>_sessionText[session]=(_sessionText[session].Start,v),5);
@@ -70,33 +70,38 @@ internal sealed class ScheduleWindow : Window
     public ScheduleWindow(ScheduleManager manager,PetManager pets)
     {
         _manager=manager;_pets=pets;
-        Title="OfflinePets · 스케줄 관리";Width=900;Height=720;MinWidth=690;MinHeight=520;
+        Title="OfflinePets · 스케줄 관리";Width=940;Height=720;MinWidth=740;MinHeight=520;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Background=new SolidColorBrush(Color.FromRgb(244,246,248));FontFamily=new FontFamily("Malgun Gothic, Segoe UI");FontSize=13;
-        var root=new Grid{Margin=new Thickness(14)};
-        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(245)});
+        FontFamily=new FontFamily("Malgun Gothic, Segoe UI");FontSize=13;ManagementTheme.Attach(this);
+        var shell=new DockPanel{Margin=new Thickness(18)};
+        var header=new StackPanel{Margin=new Thickness(2,4,0,16)};
+        var title=new TextBlock{Text="스케줄 관리"};title.SetResourceReference(FrameworkElement.StyleProperty,"PetTitle");header.Children.Add(title);
+        header.Children.Add(Note("하루의 흐름을 펫과 함께 관리하세요."));
+        DockPanel.SetDock(header,Dock.Top);shell.Children.Add(header);
+        var root=new Grid();shell.Children.Add(root);
+        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(225)});
         root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
         var left=new DockPanel{Margin=new Thickness(0,0,12,0)};
-        var add=Button("＋ 스케줄 추가",()=>{if(CanDiscard())NewDraft();});
+        var add=Button("＋ 새 스케줄",()=>{if(CanDiscard())NewDraft();});ManagementTheme.UsePrimary(add);
         DockPanel.SetDock(add,Dock.Top);left.Children.Add(add);
-        _list.DisplayMemberPath="Text";_list.SelectionChanged+=SelectSchedule;left.Children.Add(_list);root.Children.Add(left);
+        _list.DisplayMemberPath="Text";_list.SelectionChanged+=SelectSchedule;left.Children.Add(_list);var sidebar=ManagementTheme.Card(left,true);sidebar.Padding=new Thickness(10);sidebar.Margin=new Thickness(0,0,12,0);left.Margin=new Thickness(0);root.Children.Add(sidebar);
         var right=new DockPanel();
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        footer.Children.Add(Note("Windows 로컬 시간 · 저장 후 적용"));footer.Children.Add(Button("삭제",Delete));
-        footer.Children.Add(Button("취소",()=>{if(CanDiscard()){var saved=_manager.Items.FirstOrDefault(x=>x.Id==_draft?.Id);if(saved==null)NewDraft();else Load(saved);}}));footer.Children.Add(Button("저장",Save));
+        footer.Children.Add(Note("Windows 로컬 시간 · 저장 후 적용"));var delete=Button("삭제",Delete);ManagementTheme.UseDanger(delete);footer.Children.Add(delete);
+        footer.Children.Add(Button("취소",()=>{if(CanDiscard()){var saved=_manager.Items.FirstOrDefault(x=>x.Id==_draft?.Id);if(saved==null)NewDraft();else Load(saved);}}));var save=Button("저장",Save);ManagementTheme.UsePrimary(save);footer.Children.Add(save);
         DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);
-        right.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(8),Padding=new Thickness(12),Child=_editor});
-        Grid.SetColumn(right,1);root.Children.Add(right);Content=root;
+        var editorCard=ManagementTheme.Card(_editor);editorCard.Padding=new Thickness(12);right.Children.Add(editorCard);
+        Grid.SetColumn(right,1);root.Children.Add(right);Content=shell;
         Closing+=(_,e)=>{if(!CanDiscard())e.Cancel=true;};
         NewDraft();
     }
     private static Button Button(string text,Action click)
     {
-        var b=new Button{Content=text,Padding=new Thickness(12,6,12,6),Margin=new Thickness(0,4,6,6)};
+        var b=new Button{Content=text,Margin=new Thickness(0,4,6,6)};
         b.Click+=(_,_)=>click();return b;
     }
     private static TextBlock Caption(string text)=>new(){Text=text,Margin=new Thickness(0,9,0,4),FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};
-    private static TextBlock Note(string text)=>new(){Text=text,Foreground=Brushes.SlateGray,FontSize=11,Margin=new Thickness(0,4,0,7),TextWrapping=TextWrapping.Wrap};
+    private static TextBlock Note(string text){var t=new TextBlock{Text=text,FontSize=12,Margin=new Thickness(0,4,0,7),TextWrapping=TextWrapping.Wrap};ManagementTheme.Muted(t);return t;}
     private void Changed(){if(!_loading){_dirty=true;UpdatePreview();UpdateSummaries();}}
     private void UpdatePreview()
     {
@@ -163,12 +168,12 @@ internal sealed class ScheduleWindow : Window
     }
     private TextBox TextField(string value,Action<string>? change=null,int max=240)
     {
-        var box=new TextBox{Text=value,MaxLength=max,Padding=new Thickness(5),Margin=new Thickness(0,0,0,4)};
+        var box=new TextBox{Text=value,MaxLength=max,Margin=new Thickness(0,0,0,4)};
         box.TextChanged+=(_,_)=>{change?.Invoke(box.Text);Changed();};return box;
     }
     private CheckBox Toggle(string text,bool value,Action<bool> change)
     {
-        var box=new CheckBox{Content=text,IsChecked=value,Margin=new Thickness(0,4,8,4)};
+        var box=new CheckBox{Content=text,IsChecked=value,Margin=new Thickness(0,6,12,6)};
         box.Checked+=(_,_)=>{change(true);Changed();};box.Unchecked+=(_,_)=>{change(false);Changed();};return box;
     }
     private ComboBox Choose<T>(IEnumerable<Choice<T>> items,T value,Action<T> change)
@@ -220,7 +225,7 @@ internal sealed class ScheduleWindow : Window
         _sessionPanel=new StackPanel();rotation.Children.Add(_sessionPanel);RebuildSessions();
         rotation.Visibility=s.Rotation?Visibility.Visible:Visibility.Collapsed;timing.Children.Add(rotation);
         timing.Children.Add(Caption("반복 요일"));
-        var days=new WrapPanel();foreach(int i in new[]{1,2,3,4,5,6,0}){int bit=1<<i;days.Children.Add(Toggle(DayNames[i],(s.Days&bit)!=0,v=>s.Days=v?s.Days|bit:s.Days&~bit));}
+        var days=new WrapPanel();foreach(int i in new[]{1,2,3,4,5,6,0}){int bit=1<<i;var day=Toggle(DayNames[i],(s.Days&bit)!=0,v=>s.Days=v?s.Days|bit:s.Days&~bit);day.SetResourceReference(FrameworkElement.StyleProperty,"PetDay");day.ClearValue(FrameworkElement.MarginProperty);days.Children.Add(day);}
         timing.Children.Add(days);
         range.Children.Add(Note("종료 시간이 시작보다 이르면 다음 날 종료합니다."));
         range.Children.Add(Caption("구간 내 행동"));
@@ -240,7 +245,7 @@ internal sealed class ScheduleWindow : Window
         }
         targets.IsEnabled=!s.AllPets;range.Children.Add(targets);
         range.Visibility=s.Range?Visibility.Visible:Visibility.Collapsed;timing.Children.Add(range);
-        timing.Children.Add(Caption("다음 실행 예정"));_preview=Note("");timing.Children.Add(_preview);
+        var previewPanel=new StackPanel();previewPanel.Children.Add(Caption("다음 실행 예정"));_preview=Note("");previewPanel.Children.Add(_preview);var previewCard=ManagementTheme.Card(previewPanel);previewCard.Margin=new Thickness(0,12,0,0);timing.Children.Add(previewCard);
         notifications.Children.Add(Caption("알림 수행 대상"));
         var alertPets=new List<Choice<string>>{new("","선택된 펫 없음")};
         alertPets.AddRange(_pets.Pets.Select(p=>new Choice<string>(p.Config.InstanceId,p.Config.Name+" · "+p.Config.InstanceId[..8])));
@@ -282,7 +287,7 @@ internal sealed class ScheduleWindow : Window
             panel.Children.Add(Toggle("알림음 사용",a.Sound,v=>a.Sound=v));
             var summary=new TextBlock{TextWrapping=TextWrapping.Wrap,MaxWidth=430};_summaries[a]=summary;
             var expander=new Expander{Header=summary,Content=panel,IsExpanded=_draft.Alerts.Count==1};
-            _alerts.Children.Add(new Border{BorderBrush=Brushes.LightGray,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),Padding=new Thickness(8),Margin=new Thickness(0,0,0,7),Child=expander});
+            var card=ManagementTheme.Card(expander);card.Padding=new Thickness(12);card.Margin=new Thickness(0,0,0,10);_alerts.Children.Add(card);
         }
         UpdateSummaries();
     }

@@ -14,11 +14,11 @@ internal sealed class UpdateHistoryWindow : Window
     {
         Owner=owner;Title=available==null?"OfflinePets · 업데이트 내역":"OfflinePets · 업데이트 안내";
         Width=590;Height=540;MinWidth=420;MinHeight=320;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        FontFamily=new FontFamily("Malgun Gothic, Segoe UI");FontSize=13;Background=new SolidColorBrush(Color.FromRgb(244,246,248));
+        FontFamily=new FontFamily("Malgun Gothic, Segoe UI");FontSize=13;ManagementTheme.Attach(this);
         var root=new DockPanel{Margin=new Thickness(18)};
         var header=new StackPanel{Margin=new Thickness(0,0,0,12)};
-        header.Children.Add(new TextBlock{Text=available==null?"업데이트 내역":"새로운 버전이 출시되었습니다",FontSize=22,FontWeight=FontWeights.Bold});
-        header.Children.Add(new TextBlock{Text="현재 v"+ReleaseUpdate.Current.ToString(3)+(available==null?"":"  →  최신 v"+available.ToString(3)),Margin=new Thickness(0,5,0,0),Foreground=Brushes.DimGray});
+        var headingText=new TextBlock{Text=available==null?"업데이트 내역":"새로운 버전이 출시되었습니다"};headingText.SetResourceReference(FrameworkElement.StyleProperty,"PetTitle");header.Children.Add(headingText);
+        var version=new TextBlock{Text="현재 v"+ReleaseUpdate.Current.ToString(3)+(available==null?"":"  →  최신 v"+available.ToString(3)),Margin=new Thickness(0,5,0,0)};ManagementTheme.Muted(version);header.Children.Add(version);
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var buttons=new DockPanel{Margin=new Thickness(0,12,0,0)};
         var github=new Button{Content="GitHub 릴리스",Padding=new Thickness(10,6,10,6)};
@@ -30,10 +30,10 @@ internal sealed class UpdateHistoryWindow : Window
         if(available!=null)
         {
             var install=new Button{Content="업데이트 설치",IsDefault=true,Padding=new Thickness(12,6,12,6),Margin=new Thickness(8,0,0,0)};
-            install.Click+=(_,_)=>DialogResult=true;row.Children.Add(install);
+            ManagementTheme.UsePrimary(install);install.Click+=(_,_)=>DialogResult=true;row.Children.Add(install);
         }
         buttons.Children.Add(row);DockPanel.SetDock(buttons,Dock.Bottom);root.Children.Add(buttons);
-        var document=new FlowDocument{FontSize=13,PagePadding=new Thickness(12),FontFamily=FontFamily};
+        var document=new FlowDocument{FontSize=13,PagePadding=new Thickness(6),FontFamily=FontFamily};document.SetResourceReference(FlowDocument.ForegroundProperty,"PetText");
         foreach(var raw in history.Replace("\r","").Split('\n'))
         {
             var line=raw.Trim();if(line.Length==0)continue;
@@ -44,8 +44,8 @@ internal sealed class UpdateHistoryWindow : Window
             if(heading)p.FontWeight=FontWeights.Bold;
             document.Blocks.Add(p);
         }
-        var viewer=new FlowDocumentScrollViewer{Document=document,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,IsToolBarVisible=false,Background=Brushes.White};
-        root.Children.Add(new Border{BorderBrush=Brushes.LightGray,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),Child=viewer});
+        var viewer=new FlowDocumentScrollViewer{Document=document,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,IsToolBarVisible=false,Background=Brushes.Transparent};
+        root.Children.Add(ManagementTheme.Card(viewer));
         Content=root;
     }
 }

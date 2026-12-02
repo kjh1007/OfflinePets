@@ -94,11 +94,50 @@ internal static class SelfTest
         check(ScheduleRules.Active(new[]{s},id,monday.AddHours(23))==null && !System.Linq.Enumerable.Any(ScheduleRules.Due(new[]{s},monday,monday.AddDays(1))),"Disabled schedule ignored");
     }
 
+    internal static void ManagementThemeTests(Action<bool,string> check)
+    {
+        check(UI.ManagementTheme.CanUseBackdrop(false,false,true,true,true),"Backdrop permitted on supported accelerated desktop");
+        check(!UI.ManagementTheme.CanUseBackdrop(true,false,true,true,true) &&
+            !UI.ManagementTheme.CanUseBackdrop(false,true,true,true,true) &&
+            !UI.ManagementTheme.CanUseBackdrop(false,false,false,true,true) &&
+            !UI.ManagementTheme.CanUseBackdrop(false,false,true,false,true) &&
+            !UI.ManagementTheme.CanUseBackdrop(false,false,true,true,false),"Backdrop fallback for accessibility, remote, transparency, software and older Windows");
+        var window=new System.Windows.Window{Width=740,Height=520,ShowActivated=false,ShowInTaskbar=false};
+        UI.ManagementTheme.Attach(window);
+        var panel=new System.Windows.Controls.StackPanel();
+        var text=new System.Windows.Controls.TextBox{Text="12:20"};
+        var button=new System.Windows.Controls.Button{Content="저장"};
+        UI.ManagementTheme.UsePrimary(button);
+        var toggle=new System.Windows.Controls.CheckBox{Content="활성화",IsChecked=true};
+        var day=new System.Windows.Controls.CheckBox{Content="월",IsChecked=true};
+        day.SetResourceReference(System.Windows.FrameworkElement.StyleProperty,"PetDay");
+        var list=new System.Windows.Controls.ListBox();list.Items.Add("점심시간");list.SelectedIndex=0;
+        var tabs=new System.Windows.Controls.TabControl();
+        tabs.Items.Add(new System.Windows.Controls.TabItem{Header="기본 정보",Content=new System.Windows.Controls.TextBlock{Text="OfflinePets"}});
+        foreach(var control in new System.Windows.Controls.Control[]{text,button,toggle,day,list,tabs})panel.Children.Add(control);
+        window.Content=UI.ManagementTheme.Card(panel,true);
+        try
+        {
+            window.Show();window.UpdateLayout();
+            check(window.TryFindResource("PetAccent") is System.Windows.Media.Brush,"Management theme dictionary loads");
+            check(text.Template.FindName("PART_ContentHost",text)!=null,"Rounded text input retains WPF editing host");
+            check(button.ActualWidth>0 && toggle.ActualHeight>0 && day.ActualHeight>0 && list.ActualHeight>0 && tabs.ActualHeight>0,
+                "Styled controls measure and arrange at minimum window size");
+            toggle.IsChecked=false;day.IsChecked=false;window.UpdateLayout();
+            check(toggle.IsChecked==false && day.IsChecked==false && text.Text=="12:20","Styled controls preserve selection and text state");
+            var history=new UI.UpdateHistoryWindow(window,"## v0.5.0 — 2026-12-02\n- 테스트");
+            try{history.Show();history.UpdateLayout();check(history.ActualWidth>0 && history.TryFindResource("PetCard")!=null,"Update history uses management theme");}
+            finally{history.Close();}
+        }
+        finally{window.Close();}
+    }
+
     public static string Run()
     {
         var results=new List<string>();
         void Check(bool condition,string name){if(!condition)throw new InvalidOperationException("FAIL: "+name);results.Add("PASS: "+name);}
         ScheduleTests(Check);
+        ManagementThemeTests(Check);
         Check(ReleaseUpdate.ReadLocalHistory().Contains("## v"+ReleaseUpdate.Current.ToString(3)+" —"),"Embedded changelog includes installed version");
         foreach(var strength in Enum.GetValues<AlertStrength>())
         {
