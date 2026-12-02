@@ -225,7 +225,7 @@ internal sealed class ScheduleWindow : Window
         _sessionPanel=new StackPanel();rotation.Children.Add(_sessionPanel);RebuildSessions();
         rotation.Visibility=s.Rotation?Visibility.Visible:Visibility.Collapsed;timing.Children.Add(rotation);
         timing.Children.Add(Caption("반복 요일"));
-        var days=new WrapPanel();foreach(int i in new[]{1,2,3,4,5,6,0}){int bit=1<<i;days.Children.Add(Toggle(DayNames[i],(s.Days&bit)!=0,v=>s.Days=v?s.Days|bit:s.Days&~bit));}
+        var days=new WrapPanel();foreach(int i in new[]{1,2,3,4,5,6,0}){int bit=1<<i;var day=Toggle(DayNames[i],(s.Days&bit)!=0,v=>s.Days=v?s.Days|bit:s.Days&~bit);day.SetResourceReference(FrameworkElement.StyleProperty,"PetDay");day.ClearValue(FrameworkElement.MarginProperty);days.Children.Add(day);}
         timing.Children.Add(days);
         range.Children.Add(Note("종료 시간이 시작보다 이르면 다음 날 종료합니다."));
         range.Children.Add(Caption("구간 내 행동"));
