@@ -107,12 +107,19 @@
  <Style TargetType="ListBox">
   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{DynamicResource PetText}"/>
  </Style>
+ <DataTemplate x:Key="PetScheduleRow">
+  <Grid ToolTip="{Binding FullText}">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <TextBlock x:Name="ScheduleName" Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+   <TextBlock x:Name="ScheduleDetail" Grid.Row="1" Text="{Binding Detail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+  </Grid>
+ </DataTemplate>
  <Style TargetType="ListBoxItem">
   <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="10,8"/><Setter Property="Margin" Value="0,2"/>
   <Setter Property="Foreground" Value="{DynamicResource PetText}"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
    <Border x:Name="shell" CornerRadius="12" Background="{DynamicResource PetSurface}" BorderBrush="{DynamicResource PetLine}" BorderThickness="1" Padding="{TemplateBinding Padding}">
-    <ContentPresenter/>
+    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
    </Border>
    <ControlTemplate.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="shell" Property="Background" Value="{DynamicResource PetField}"/></Trigger>

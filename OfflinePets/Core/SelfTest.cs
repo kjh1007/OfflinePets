@@ -111,7 +111,10 @@ internal static class SelfTest
         var toggle=new System.Windows.Controls.CheckBox{Content="활성화",IsChecked=true};
         var day=new System.Windows.Controls.CheckBox{Content="월",IsChecked=true};
         day.SetResourceReference(System.Windows.FrameworkElement.StyleProperty,"PetDay");
-        var list=new System.Windows.Controls.ListBox();list.Items.Add("점심시간");list.SelectedIndex=0;
+        var list=new System.Windows.Controls.ListBox{Width=145,Height=100};
+        UI.ScheduleWindow.ConfigureScheduleList(list);
+        var longRow=new UI.ScheduleWindow.ScheduleRow("test",new string('가',80),"52주 순환 · 월 화 수 목 금 토 일");
+        list.Items.Add(longRow);list.SelectedIndex=0;
         var tabs=new System.Windows.Controls.TabControl();
         tabs.Items.Add(new System.Windows.Controls.TabItem{Header="기본 정보",Content=new System.Windows.Controls.TextBlock{Text="OfflinePets"}});
         tabs.Items.Add(new System.Windows.Controls.TabItem{Header="실행 일정",Content=new System.Windows.Controls.TextBlock{Text="Timing"}});
@@ -125,6 +128,47 @@ internal static class SelfTest
             check(text.Template.FindName("PART_ContentHost",text)!=null,"Rounded text input retains WPF editing host");
             check(button.ActualWidth>0 && toggle.ActualHeight>0 && day.ActualHeight>0 && list.ActualHeight>0 && tabs.ActualHeight>0,
                 "Styled controls measure and arrange at minimum window size");
+            // Exercise the real schedule list template at the reported narrow sidebar width.
+            T? FindVisual<T>(System.Windows.DependencyObject node,string? name=null) where T:System.Windows.FrameworkElement
+            {
+                if(node is T match && (name==null || match.Name==name))return match;
+                for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+                {
+                    var found=FindVisual<T>(VisualTreeHelper.GetChild(node,i),name);
+                    if(found!=null)return found;
+                }
+                return null;
+            }
+            foreach(double width in new[]{145d,180d,300d})
+            {
+                list.Width=width;window.UpdateLayout();
+                var item=(System.Windows.Controls.ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+                var presenter=FindVisual<System.Windows.Controls.ContentPresenter>(item);
+                check(presenter!=null && presenter.ContentTemplate!=null,"Schedule item uses its data template at width "+width);
+                var nameLine=presenter!.ContentTemplate.FindName("ScheduleName",presenter) as System.Windows.Controls.TextBlock;
+                var detailLine=presenter.ContentTemplate.FindName("ScheduleDetail",presenter) as System.Windows.Controls.TextBlock;
+                var scroll=FindVisual<System.Windows.Controls.ScrollViewer>(list);
+                check(scroll!=null && scroll.ScrollableWidth<=1 &&
+                    scroll.ComputedHorizontalScrollBarVisibility!=System.Windows.Visibility.Visible,
+                    "Schedule list has no horizontal scrolling at width "+width);
+                var bounds=item.TransformToAncestor(list).TransformBounds(new System.Windows.Rect(item.RenderSize));
+                check(bounds.Left>=-1 && bounds.Right<=list.ActualWidth+1,"Schedule card stays within sidebar at width "+width);
+                check(nameLine!=null && detailLine!=null,"Schedule template creates both text lines at width "+width);
+                check(nameLine!.Text==longRow.Name && detailLine!.Text==longRow.Detail,
+                    "Schedule bindings preserve source text at width "+width);
+                check(nameLine.TextTrimming==System.Windows.TextTrimming.CharacterEllipsis &&
+                    detailLine.TextTrimming==System.Windows.TextTrimming.CharacterEllipsis &&
+                    nameLine.TextWrapping==System.Windows.TextWrapping.NoWrap && detailLine.TextWrapping==System.Windows.TextWrapping.NoWrap,
+                    "Schedule name and detail trim independently at width "+width);
+                foreach(var line in new[]{nameLine,detailLine})
+                {
+                    var lineBounds=line!.TransformToAncestor(item).TransformBounds(new System.Windows.Rect(line.RenderSize));
+                    check(line.ActualWidth>0 && lineBounds.Left>=-1 && lineBounds.Right<=item.ActualWidth+1,
+                        "Schedule text stays inside card at width "+width+": "+line.Name+" ("+lineBounds+" / "+item.ActualWidth+")");
+                }
+                check((nameLine.Parent as System.Windows.FrameworkElement)?.ToolTip as string==longRow.FullText,
+                    "Schedule tooltip preserves full name and detail");
+            }
             // A constrained header must wrap rather than clip the selected rounded tab.
             tabs.Width=180;
             for(int index=0;index<tabs.Items.Count;index++)
