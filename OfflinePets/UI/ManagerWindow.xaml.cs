@@ -42,7 +42,8 @@ public partial class ManagerWindow : Window
     private PetInstance? Selected=>(PetList.SelectedItem as Row)?.Pet;
     internal ManagerWindow(PetManager manager)
     {
-        _manager=manager;InitializeComponent();_manager.Changed+=Refresh;
+        _manager=manager;InitializeComponent();ManagementTheme.Attach(this);_manager.Changed+=Refresh;
+        VersionText.Text="v"+ReleaseUpdate.Current.ToString(3);
         Closed+=(_,_)=>{ _closed.Cancel(); _manager.Changed-=Refresh; };
         RetrieverIcon.IsChecked=manager.Settings.UseRetrieverIcon;
         MalteseIcon.IsChecked=!manager.Settings.UseRetrieverIcon;
@@ -58,7 +59,7 @@ public partial class ManagerWindow : Window
         double? pendingSize = SizeSlider.Value != _loaded.Size ? SizeSlider.Value : null;
         bool? pendingPause = PausedCheck.IsChecked != _loaded.Paused ? PausedCheck.IsChecked : null;
         _refreshing=true;
-        PetList.ItemsSource=_manager.Pets.Select(p=>new Row(p,p.Config.Name,p.Config.Paused?"정지 · "+p.Config.PackageId:"활동 중 · "+p.Config.PackageId,p.Package.Preview)).ToArray();
+        PetList.ItemsSource=_manager.Pets.Select(p=>new Row(p,p.Config.Name,(p.Config.Paused?"정지":"활동 중")+" · "+p.Config.PackageId+" · "+p.Config.Size+" DIP",p.Package.Preview)).ToArray();
         var rows=PetList.Items.Cast<Row>().ToArray();PetList.SelectedItem=rows.FirstOrDefault(r=>r.Pet==selected)??rows.FirstOrDefault();
         _refreshing=false;
         CountText.Text=$"내 펫  {_manager.Pets.Count} / {Settings.MaxPets}";
@@ -105,6 +106,15 @@ public partial class ManagerWindow : Window
     {
         var dialog=new OpenFileDialog{Title="로컬 OpenPets pet.json 선택",Filter="Pet manifest (pet.json)|pet.json",CheckFileExists=true,Multiselect=false};
         if(dialog.ShowDialog(this)==true)PetManager.Safe(()=>_manager.Import(dialog.FileName));
+    }
+    private void ShowPetsPage(object sender,RoutedEventArgs e)=>SelectPage(false);
+    private void ShowSettingsPage(object sender,RoutedEventArgs e)=>SelectPage(true);
+    private void SelectPage(bool settings)
+    {
+        PetsPage.Visibility=settings?Visibility.Collapsed:Visibility.Visible;
+        SettingsPage.Visibility=settings?Visibility.Visible:Visibility.Collapsed;
+        if(settings){PetsNav.ClearValue(FrameworkElement.StyleProperty);ManagementTheme.UsePrimary(SettingsNav);}
+        else{SettingsNav.ClearValue(FrameworkElement.StyleProperty);ManagementTheme.UsePrimary(PetsNav);}
     }
     private void OpenSchedules(object sender,RoutedEventArgs e)=>((App)Application.Current).ShowSchedules();
     private void ToggleHide(object sender,RoutedEventArgs e)=>_manager.SetHidden(!_manager.Settings.Hidden);
