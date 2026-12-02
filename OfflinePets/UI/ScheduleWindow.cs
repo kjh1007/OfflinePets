@@ -64,7 +64,27 @@ internal sealed class ScheduleWindow : Window
     private readonly Dictionary<ScheduleAlert,string> _rawOffsets=new();
     private readonly List<(ScheduleAlert Alert,TextBox Offset)> _offsets=new();
     private bool _loading,_dirty,_selecting;
-    private sealed record ScheduleRow(string Id,string Text);
+    internal sealed record ScheduleRow(string Id,string Name,string Detail)
+    {
+        public string FullText=>Name+"\n"+Detail;
+    }
+    internal static void ConfigureScheduleList(ListBox list)
+    {
+        ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list,ScrollBarVisibility.Auto);
+        list.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        var content=new FrameworkElementFactory(typeof(StackPanel));
+        content.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding(nameof(ScheduleRow.FullText)));
+        foreach(var property in new[]{nameof(ScheduleRow.Name),nameof(ScheduleRow.Detail)})
+        {
+            var line=new FrameworkElementFactory(typeof(TextBlock),"Schedule"+property);
+            line.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(property));
+            line.SetValue(TextBlock.TextWrappingProperty,TextWrapping.NoWrap);
+            line.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
+            content.AppendChild(line);
+        }
+        list.ItemTemplate=new DataTemplate(typeof(ScheduleRow)){VisualTree=content};
+    }
     private sealed record Choice<T>(T Value,string Label);
     private static readonly string[] DayNames={"일","월","화","수","목","금","토"};
     private static readonly string[] ActionNames={"기본","울기","춤","분노","기쁨","하트","운동","집에 들어가기","웃음","미안","먹기","노동","놀래키기"};
@@ -86,7 +106,7 @@ internal sealed class ScheduleWindow : Window
         var left=new DockPanel{Margin=new Thickness(0,0,12,0)};
         var add=Button("＋ 새 스케줄",()=>{if(CanDiscard())NewDraft();});ManagementTheme.UsePrimary(add);
         DockPanel.SetDock(add,Dock.Top);left.Children.Add(add);
-        _list.DisplayMemberPath="Text";_list.SelectionChanged+=SelectSchedule;left.Children.Add(_list);var sidebar=ManagementTheme.Card(left,true);sidebar.Padding=new Thickness(10);sidebar.Margin=new Thickness(0,0,12,0);left.Margin=new Thickness(0);root.Children.Add(sidebar);
+        ConfigureScheduleList(_list);_list.SelectionChanged+=SelectSchedule;left.Children.Add(_list);var sidebar=ManagementTheme.Card(left,true);sidebar.Padding=new Thickness(10);sidebar.Margin=new Thickness(0,0,12,0);left.Margin=new Thickness(0);root.Children.Add(sidebar);
         var right=new DockPanel();
         var footer=new StackPanel{Margin=new Thickness(0,4,0,0)};
         var footerNote=Note("Windows 로컬 시간 · 저장 후 적용");footerNote.HorizontalAlignment=HorizontalAlignment.Right;footerNote.Margin=new Thickness(0,0,6,0);footer.Children.Add(footerNote);
@@ -161,7 +181,7 @@ internal sealed class ScheduleWindow : Window
     {
         _selecting=true;
         _list.ItemsSource=_manager.Items.OrderBy(s=>s.Start).ThenBy(s=>s.Name).Select(s=>new ScheduleRow(s.Id,
-            (s.Enabled?"":"[꺼짐] ")+s.Name+"\n"+(s.Rotation?$"{s.Sessions.Count}주 순환":TimeText(s.Start)+(s.Range?" ~ "+TimeText(s.End):""))+" · "+string.Join(" ",Enumerable.Range(0,7).Where(i=>(s.Days&(1<<i))!=0).Select(i=>DayNames[i])))).ToArray();
+            (s.Enabled?"":"[꺼짐] ")+s.Name,(s.Rotation?$"{s.Sessions.Count}주 순환":TimeText(s.Start)+(s.Range?" ~ "+TimeText(s.End):""))+" · "+string.Join(" ",Enumerable.Range(0,7).Where(i=>(s.Days&(1<<i))!=0).Select(i=>DayNames[i])))).ToArray();
         _list.SelectedItem=_list.Items.Cast<ScheduleRow>().FirstOrDefault(x=>x.Id==selected);
         _selecting=false;
     }
