@@ -47,8 +47,8 @@ internal static class SpriteVisualBounds
             var sorted=visible.Select(get).OrderBy(x=>x).ToArray();
             return sorted[(int)Math.Round((sorted.Length-1)*fraction)];
         }
-        double l=Quantile(r=>r.Left,.5),r=Quantile(b=>b.Right,.5);
-        double t=Quantile(b=>b.Top,.15),b=Quantile(v=>v.Bottom,.85);
+        double l=Quantile(rect=>rect.Left,.5),r=Quantile(rect=>rect.Right,.5);
+        double t=Quantile(rect=>rect.Top,.15),b=Quantile(rect=>rect.Bottom,.85);
         return new Bounds(new Rect(l,t,Math.Max(.01,r-l),Math.Max(.01,b-t)));
     }).Rect;
     // Exact alpha extent for the static bubble art, including the small tail.
