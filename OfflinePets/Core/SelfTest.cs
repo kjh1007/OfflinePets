@@ -209,6 +209,19 @@ internal static class SelfTest
             bubble.Measure(new System.Windows.Size(500,300));
             Check(bubble.DesiredSize.Width>0 && bubble.DesiredSize.Height>0,"Bubble asset and text layout: "+strength);
         }
+        Check(PetInstance.MotionDirection(-100,1,.5)==-1 && PetInstance.MotionDirection(.1,-1,.5)==-1,
+            "Motion direction follows reflection and preserves near-zero direction");
+        Check(PetInstance.MovementMirrored("maltese","fall",-1) && !PetInstance.MovementMirrored("maltese","fall",1) &&
+            PetInstance.MovementMirrored("retriever","fall",1) && !PetInstance.MovementMirrored("retriever","fall",-1) &&
+            !PetInstance.MovementMirrored("retriever","neutral",1),"Directional fall art and neutral pose");
+        Check(UI.BubbleView.SuggestedWidth("short",150)>UI.BubbleView.SuggestedWidth("short",50) &&
+            UI.BubbleView.SuggestedWidth(new string('가',240),50)>=420,"Bubble scales with visible body and long text");
+        var bubbleBounds=new System.Windows.Rect(.05,.1,.9,.8);
+        var bubbleArea=new System.Drawing.Rectangle(-1000,-100,1000,800);
+        var upper=UI.NotificationWindow.BubblePlacement(bubbleArea,200,100,bubbleBounds,-500,300,400,6);
+        var lower=UI.NotificationWindow.BubblePlacement(bubbleArea,200,100,bubbleBounds,-980,-90,0,6);
+        Check(!upper.Below && upper.Y==204 && lower.Below && lower.Y==-4 && lower.X==-1000,
+            "Bubble tail anchors, lower flip and negative monitor coordinates");
         var pack=PetPackage.LegacySample();
         Check(pack.Id=="retriever" && pack.Version==1,"Embedded manifest / WebP header / PNG decode");
         int count=0;
@@ -290,6 +303,13 @@ internal static class SelfTest
                         elapsed += wait;
                     }
                     Check(true,id+": double speed intro, sustained airborne loop");
+                    Check(PetInstance.ReturnFrame(clip,0,.5)==0 &&
+                        PetInstance.ReturnFrame(clip,.5,.5)==clip.PlaybackIndex(clip.AirborneOffsetMs,out _) &&
+                        PetInstance.ReturnFrame(clip,1,.5)==sheetFrames.Length-1 &&
+                        PetInstance.ReturnFrame(clip,0,0)==clip.PlaybackIndex(clip.AirborneOffsetMs,out _),
+                        id+": return-only ascent and descent timing");
+                    var body=SpriteVisualBounds.Stable(sheetFrames);
+                    Check(!body.IsEmpty && body.Width<1 && body.Height<1,id+": stable visible sprite bounds");
                 }
                 if (clip.IndexAt(clip.Duration, out _) != (clip.LoopCount == 1 ? clip.FrameEnds.Length - 1 : 0)) throw new InvalidOperationException("Loop: "+clip.Id);
             }
@@ -339,7 +359,10 @@ internal static class SelfTest
             pet.BeginScheduleReturn(alertStart+8000);
             Check(!pet.AdvanceScheduleReturn(alertStart+8200),"Return interpolates instead of teleporting");
             Check(PetInstance.AlertProgress(450-1e-10,450)==1,"Exact return deadline tolerates clock rounding");
-            bool returned=pet.AdvanceScheduleReturn(alertStart+8450);
+            double returnTravel=PetInstance.ReturnTravel(pet.Package.Library!.Pick("fall"));
+            Check(PetInstance.ReturnApex(100,100)<.5 && PetInstance.ReturnApex(-100,100)>.5,
+                "Return apex follows actual height difference");
+            bool returned=pet.AdvanceScheduleReturn(alertStart+8000+returnTravel);
             Check(returned && !pet.Alerting && Math.Abs(pet.X-original.X)<1 && Math.Abs(pet.Y-original.Y)<1,
                 $"Return restores original pet position (complete={returned}, active={pet.Alerting}, original={original.X:F3},{original.Y:F3}, actual={pet.X:F3},{pet.Y:F3}, size={pet.W:F3}x{pet.H:F3})");
             pet.Perform(Behavior.Wave,0);

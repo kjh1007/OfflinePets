@@ -28,6 +28,10 @@ internal sealed class NotificationWindow : Window
     private System.Windows.Forms.Screen? _screen;
     private readonly int _seconds;
     private IntPtr _handle;
+    private readonly StackPanel _panel;
+    private FrameworkElement _bubble;
+    private double _bodyWidth=-1;
+    private bool? _below;
     public NotificationWindow(DueAlert due,PetInstance pet,Func<bool> valid,Action fallback)
     {
         _due=due;_pet=pet;_valid=valid;_fallback=fallback;
@@ -35,8 +39,9 @@ internal sealed class NotificationWindow : Window
         WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;
         ShowInTaskbar=false;ShowActivated=false;Topmost=true;WindowStartupLocation=WindowStartupLocation.Manual;
         SizeToContent=SizeToContent.WidthAndHeight;
-        var panel=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
-        panel.Children.Add(BubbleView.Create(due.Text,due.Alert.Strength));
+        var panel=_panel=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};
+        _bubble=BubbleView.Create(due.Text,due.Alert.Strength);
+        panel.Children.Add(_bubble);
         if(due.Alert.Strength!=AlertStrength.Normal)
         {
             var scale=new ScaleTransform(.75,.75);panel.RenderTransformOrigin=new Point(.5,.5);panel.RenderTransform=scale;
@@ -64,17 +69,48 @@ internal sealed class NotificationWindow : Window
     private System.Windows.Forms.Screen ScreenNow()=>_screen??TargetScreen(_due.Alert.Strength,_pet);
     private void Place()
     {
-        if(!Native.GetWindowRect(_handle,out var r))return;
-        int width=r.Right-r.Left,height=r.Bottom-r.Top;
         var area=ScreenNow().WorkingArea;
         var dpi=VisualTreeHelper.GetDpi(this);
         double maxW=area.Width/dpi.DpiScaleX,maxH=area.Height/dpi.DpiScaleY;
-        if(Math.Abs(MaxWidth-maxW)>.5)MaxWidth=maxW;
-        if(Math.Abs(MaxHeight-maxH)>.5)MaxHeight=maxH;
-        int x=(int)(_pet.X+(_pet.W-width)/2),y=(int)_pet.Y-height-6;
-        if(y<area.Top)y=(int)(_pet.Y+_pet.H+6);
-        x=Math.Clamp(x,area.Left,Math.Max(area.Left,area.Right-width));y=Math.Clamp(y,area.Top,Math.Max(area.Top,area.Bottom-height));
-        if(r.Left!=x || r.Top!=y)Native.SetWindowPos(_handle,IntPtr.Zero,x,y,0,0,Native.MoveFlags);
+        var body=_pet.AlertBodyBounds;
+        if(body.IsEmpty)body=new Rect(0,0,1,1);
+        double bodyWidth=_pet.W*body.Width/dpi.DpiScaleX;
+        // Reserve a stable clip-level anchor; do not resize or reposition for each sprite frame.
+        if(_bodyWidth<0 || Math.Abs(_bodyWidth-bodyWidth)>2)
+        {
+            _bodyWidth=bodyWidth;
+            _bubble=BubbleView.Create(_due.Text,_due.Alert.Strength,bodyWidth);
+            _panel.Children.Clear();_panel.Children.Add(_bubble);_below=null;
+        }
+        double fit=Math.Min(480,Math.Min(maxW,maxH*480/224));
+        if(Math.Abs(_bubble.MaxWidth-fit)>.5)_bubble.MaxWidth=fit;
+        if(!double.IsFinite(MaxWidth) || Math.Abs(MaxWidth-maxW)>.5)MaxWidth=maxW;
+        if(!double.IsFinite(MaxHeight) || Math.Abs(MaxHeight-maxH)>.5)MaxHeight=maxH;
+        UpdateLayout();
+        if(!Native.GetWindowRect(_handle,out var r))return;
+        int width=r.Right-r.Left,height=r.Bottom-r.Top;
+        var art=BubbleView.VisibleBounds(_bubble);
+        double gap=6*dpi.DpiScaleY;
+        double center=_pet.X+_pet.W*(body.Left+body.Width/2);
+        double top=_pet.Y+_pet.H*body.Top,bottom=_pet.Y+_pet.H*body.Bottom;
+        var placement=BubblePlacement(area,width,height,art,center,top,bottom,gap);
+        if(_below!=placement.Below)
+        {
+            _below=placement.Below;BubbleView.SetBelow(_bubble,placement.Below);
+            _panel.RenderTransformOrigin=new Point(.5,placement.Below?1-art.Bottom:art.Bottom);
+        }
+        if(r.Left!=placement.X || r.Top!=placement.Y)
+            Native.SetWindowPos(_handle,IntPtr.Zero,placement.X,placement.Y,0,0,Native.MoveFlags);
+    }
+    internal static (int X,int Y,bool Below) BubblePlacement(System.Drawing.Rectangle area,int width,int height,
+        Rect art,double center,double top,double bottom,double gap)
+    {
+        // The tail is at the bottom of the original artwork; flip only the art if shown below.
+        double above=top-gap-height*art.Bottom,below=bottom+gap-height*(1-art.Bottom);
+        bool useBelow=above<area.Top && (below+height<=area.Bottom || area.Bottom-bottom>top-area.Top);
+        int x=(int)Math.Round(center-width/2.0),y=(int)Math.Round(useBelow?below:above);
+        return (Math.Clamp(x,area.Left,Math.Max(area.Left,area.Right-width)),
+            Math.Clamp(y,area.Top,Math.Max(area.Top,area.Bottom-height)),useBelow);
     }
     private void Advance()
     {

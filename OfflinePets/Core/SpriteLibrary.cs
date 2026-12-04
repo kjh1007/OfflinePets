@@ -34,6 +34,7 @@ internal sealed class SpriteClip
         }
         return Math.Floor(elapsed/Duration)*cycleMoving+partial;
     }
+    internal int? AirborneLoopStartMs => _airborneLoopStart;
     internal double AirborneOffsetMs => (_airborneLoopStart ?? 0) / FallPlaybackRate;
     public int Duration => FrameEnds[^1];
     public int LoopCount { get; }
