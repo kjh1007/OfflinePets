@@ -35,7 +35,32 @@ internal sealed class PetInstance
         System.Drawing.Rectangle Area,string Action);
     internal bool Alerting => _alertMotion!=null;
     internal bool CanScheduleAlert => !Alerting && !Config.Paused && !_drag && !_throwing && !Window.IsMouseCaptured && Window.ContextMenu?.IsOpen!=true && Clock.Now>=_manualUntil;
-    private (double X,double Y,double W,double H,int Size,double Start)? _alertReturn;
+    private sealed record ReturnMotion(double X,double Y,double W,double H,int Size,double Start,
+        double Travel,double Height,double Apex,SpriteClip? Fall,BitmapSource[]? Frames,bool Mirrored);
+    private ReturnMotion? _alertReturn;
+    private int _lastMotionDirection;
+    internal static int MotionDirection(double velocity,int previous,double threshold)
+        => Math.Abs(velocity)>threshold?Math.Sign(velocity):previous;
+    // The supplied directional movement and fall art faces right for Maltese and left for Retriever.
+    // Neutral, drag and emotion clips do not have a movement-facing contract.
+    internal static bool MovementMirrored(string id,string action,int direction)
+        => direction!=0 && (action is "run" or "walk_heart" or "fall" or "jump") &&
+            (id is "maltese" or "retriever") && ((direction>0)!=(id=="maltese"));
+    internal Rect AlertBodyBounds => _clipFrames is { Length: > 0 } frames
+        ? SpriteVisualBounds.Stable(frames) : SpriteVisualBounds.Of(Package.Preview);
+    internal static double ReturnTravel(SpriteClip? fall)
+        => fall?.AirborneLoopStartMs is int start && start<fall.Duration ? Math.Clamp(fall.Duration/2.0,650,1200):450;
+    internal static double ReturnApex(double dy,double height)
+        => height>0 ? Math.Clamp(.5-dy/(8*height),0,1) : dy<0?1:0;
+    internal static int ReturnFrame(SpriteClip fall,double progress,double apex)
+    {
+        int split=fall.AirborneLoopStartMs??0;
+        double p=Math.Clamp(progress,0,1);
+        double t=p<apex && split>0
+            ?split*p/apex
+            :split+(fall.Duration-split)*(apex>=1?0:(p-apex)/(1-apex));
+        return fall.IndexAt(Math.Clamp(t,0,fall.Duration-1e-6),out _);
+    }
     internal static double AlertTravel(SpriteClip? jump) => jump!=null && jump.FrameEnds.Length>1 ? jump.FrameEnds[^2] : 450;
     // Snap sub-microsecond floating point residue at an exact simulated deadline.
     internal static double AlertProgress(double elapsed,double duration)=>elapsed>=duration-1e-6?1:Math.Clamp(elapsed/duration,0,1);
@@ -130,20 +155,35 @@ internal sealed class PetInstance
     {
         if(_alertMotion is not { } a || _alertReturn!=null)return;
         if(a.Travel==0){EndScheduleAlert();return;}
-        _alertReturn=(X,Y,W,H,(int)Math.Round(Window.Width),now);
-        if(Package.Library is { } lib)StartClip(lib.Pick("neutral"),now);
+        var fall=Package.Library?.Actions["fall"].FirstOrDefault(c=>c.AirborneLoopStartMs.HasValue);
+        var frames=fall?.Frames();
+        double dx=a.X+a.W/2-X-W/2,dy=a.Y-Y;
+        double top=Math.Min(a.Area.Top,_world.Monitor(a.X+a.W/2,a.Y+a.H/2).Work.Top);
+        double clearance=Math.Pow(Math.Sqrt(Math.Max(0,Y-top))+Math.Sqrt(Math.Max(0,a.Y-top)),2)/4;
+        double height=Math.Min(clearance,Math.Abs(dy)/4+Math.Max(18*DpiScale,Math.Abs(dx)*.18));
+        bool mirrored=fall!=null && MovementMirrored(Package.Library!.Id,fall.Action,MotionDirection(dx,0,1));
+        _alertReturn=new(X,Y,W,H,(int)Math.Round(Window.Width),now,ReturnTravel(fall),
+            height,ReturnApex(dy,height),fall,frames,mirrored);
+        if(fall==null && Package.Library is { } lib)StartClip(lib.Pick("neutral"),now);
     }
     internal bool AdvanceScheduleReturn(double now)
     {
         if(_alertMotion is not { } a || _alertReturn is not { } r)return true;
-        double p=AlertProgress(now-r.Start,450);
-        double eased=p*p*(3-2*p);
-        SetAlertSize((int)Math.Round(r.Size+(Config.Size-r.Size)*eased));
-        X=r.X+r.W/2+(a.X+a.W/2-r.X-r.W/2)*eased-W/2;
-        Y=r.Y+r.H/2+(a.Y+a.H/2-r.Y-r.H/2)*eased-H/2;
-        Clamp(_world);ApplyPosition();Render(now);
-        if(p<1)return false;
-        EndScheduleAlert();return true;
+        double p=AlertProgress(now-r.Start,r.Travel);
+        if(p>=1){EndScheduleAlert();return true;}
+        bool airborne=r.Fall!=null && r.Frames!=null;
+        double progress=airborne?p:p*p*(3-2*p);
+        SetAlertSize((int)Math.Round(r.Size+(Config.Size-r.Size)*progress));
+        X=r.X+r.W/2+(a.X+a.W/2-r.X-r.W/2)*progress-W/2;
+        Y=r.Y+r.H/2+(a.Y+a.H/2-r.Y-r.H/2)*progress-H/2-(airborne?AlertArc(p,r.Height):0);
+        Clamp(_world);ApplyPosition();
+        if(airborne)
+        {
+            Window.SetMirrored(r.Mirrored);
+            Window.SetFrame(r.Frames![ReturnFrame(r.Fall!,p,r.Apex)]);
+        }
+        else Render(now);
+        return false;
     }
     internal void EndScheduleAlert()
     {
@@ -294,6 +334,7 @@ internal sealed class PetInstance
         if(_drag || Alerting)return;
         CancelCrossing();
         if (b is Behavior.Jump or Behavior.Fall) _platform=null;
+        if(b is not (Behavior.Roam or Behavior.Jump or Behavior.Fall))_lastMotionDirection=0;
         _throwing=false;_sliding=false;_behavior=b;_physicsAt=now;_poseStart=now;_vy=0;_ignorePlatforms=false;
         var r=Random.Shared;
         switch(b)
@@ -503,8 +544,13 @@ internal sealed class PetInstance
         if (_clip != null && _clipFrames != null)
         {
             bool walking = !_drag && _behavior == Behavior.Roam;
-            bool facesRight = Package.Library!.Id == "maltese";
-            Window.SetMirrored(walking && ((_direction > 0) != facesRight));
+            bool moving=!_drag && !Alerting && (walking || _throwing || _behavior is Behavior.Jump or Behavior.Fall);
+            if(moving)
+            {
+                if(_throwing)_lastMotionDirection=MotionDirection(_throwVx,_lastMotionDirection,.5*DpiScale);
+                else if(walking || _behavior==Behavior.Jump)_lastMotionDirection=_direction;
+            }
+            Window.SetMirrored(moving && MovementMirrored(Package.Library!.Id,_clip.Action,_lastMotionDirection));
             double clipElapsed = now - _poseStart;
             if (_clip.Action == "work") clipElapsed = Math.Max(0, clipElapsed) % _clip.Duration;
             int i = _clip.PlaybackIndex(clipElapsed, out double next, walking);

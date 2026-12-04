@@ -14,7 +14,23 @@ internal static class BubbleView
     {
         AlertStrength.Normal=>"bubble_oval_ivory",AlertStrength.Emphasis=>"bubble_cloud_sage",_=>"bubble_fluffy_blue"
     };
-    internal static FrameworkElement Create(string message,AlertStrength strength)
+    internal static double SuggestedWidth(string message,double bodyWidth,double fontSize=26)
+    {
+        double minimum=message.Length>200?420:message.Length>130?360:message.Length>65?280:208;
+        return Math.Clamp(Math.Max(Math.Max(minimum,bodyWidth*2.6),480*11/Math.Max(10,fontSize)),208,480);
+    }
+    internal static Rect VisibleBounds(FrameworkElement bubble)
+        => bubble.Tag is Rect rect?rect:new Rect(0,0,1,1);
+    internal static void SetBelow(FrameworkElement bubble,bool below)
+    {
+        if(bubble is Viewbox { Child: Grid art } && art.Children[0] is Image image && art.Children[1] is Viewbox text)
+        {
+            image.RenderTransformOrigin=new Point(.5,.5);
+            image.RenderTransform=below?new ScaleTransform(1,-1):Transform.Identity;
+            text.Margin=below?new Thickness(0,26,0,0):new Thickness(0,0,0,26);
+        }
+    }
+    internal static FrameworkElement Create(string message,AlertStrength strength,double bodyWidth=100)
     {
         // The approved PNG is used directly; scale the whole design uniformly.
         var source=new BitmapImage(new Uri("pack://application:,,,/Assets/UI/Bubbles/"+AssetName(strength)+".png"));
@@ -32,8 +48,7 @@ internal static class BubbleView
             if(text.DesiredSize.Height<=108)break;
         }
         art.Children.Add(new Viewbox{Child=text,Width=308,Height=108,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,0,26)});
-        double width=strength switch{AlertStrength.Normal=>280,AlertStrength.Emphasis=>350,_=>420};
-        if(message.Length>65)width=Math.Max(width,420);
-        return new Viewbox{Child=art,Width=width,MaxWidth=480,Stretch=Stretch.Uniform};
+        double width=SuggestedWidth(message,bodyWidth,text.FontSize);
+        return new Viewbox{Child=art,Width=width,MaxWidth=480,Stretch=Stretch.Uniform,Tag=SpriteVisualBounds.Artwork(source)};
     }
 }
