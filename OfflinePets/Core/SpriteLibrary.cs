@@ -49,7 +49,7 @@ internal sealed class SpriteClip
         Action = entry.GetProperty("action").GetString()!;
         if (!PetPackage.ValidId(Id) || entry.GetProperty("sheet").GetString() != Id + ".png")
             throw new InvalidDataException("잘못된 시트 이름");
-        _path = Path.Combine(folder, Id + ".png");
+        _path = folder + "/" + Id + ".png";
         (_width, _height, _columns) = (width, height, columns);
         int total = 0;
         FrameEnds = entry.GetProperty("durationsMs").EnumerateArray().Select(v =>
@@ -117,10 +117,23 @@ internal sealed class SpriteClip
         return frame;
     }
 
+    private BitmapSource[]? _fallback;
+    internal BitmapSource[] FramesOrIdle(BitmapSource idle)
+    {
+        if (_fallback != null) return _fallback;
+        try { return Frames(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Diagnostics.Write($"clip={_path} action={Action}", ex);
+            // Preserve frame indices used by jump, fall and movement timelines.
+            return _fallback = Enumerable.Repeat(idle, FrameEnds.Length).ToArray();
+        }
+    }
+
     public BitmapSource[] Frames()
     {
         if (_cached != null && _cached.TryGetTarget(out var frames)) return frames;
-        using var stream = File.OpenRead(_path);
+        using var stream = SpriteLibrary.Open(_path);
         var sheet = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
         if (sheet.PixelWidth != _width * _columns || sheet.PixelHeight != _height * ((FrameEnds.Length + _columns - 1) / _columns))
             throw new InvalidDataException("시트 크기 불일치: " + Id);
@@ -144,10 +157,16 @@ internal sealed class SpriteLibrary
     public double Aspect { get; }
     public ILookup<string, SpriteClip> Actions { get; }
 
+    internal static Stream Open(string path) =>
+        Application.GetResourceStream(new Uri("pack://application:,,,/" + path))?.Stream
+        ?? throw new FileNotFoundException("기본 액션 리소스를 찾을 수 없습니다.", path);
+
     public SpriteLibrary(string id)
     {
-        string folder = Path.Combine(Path.GetDirectoryName(typeof(SpriteLibrary).Assembly.Location)!, "Assets", "Clips", id);
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "animations.json")));
+        if (!PetPackage.ValidId(id)) throw new InvalidDataException("잘못된 펫 ID");
+        string folder = "Assets/Clips/" + id;
+        using var stream = Open(folder + "/animations.json");
+        using var doc = JsonDocument.Parse(stream);
         var manifest = doc.RootElement;
         if (manifest.GetProperty("formatVersion").GetInt32() != 1 || manifest.GetProperty("order").GetString() != "row-major" ||
             manifest.GetProperty("id").GetString() != id) throw new InvalidDataException("잘못된 애니메이션 목록");

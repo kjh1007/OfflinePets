@@ -62,9 +62,38 @@ internal sealed record ReleaseUpdate(Version Version, Uri Url, string Digest, lo
 
     static ReleaseUpdate() => Client.DefaultRequestHeaders.UserAgent.ParseAdd("OfflinePets/" + Current.ToString(3));
 
+    internal static bool Transient(Exception ex) => ex switch
+    {
+        HttpRequestException h => h.StatusCode is { } status
+            ? (int)status is 408 or 429 or 502 or 503 or 504
+            : h.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError or HttpRequestError.ResponseEnded,
+        OperationCanceledException => true,
+        _ => false
+    };
+
+    private static async Task<HttpResponseMessage> GetAsync(string stage, Uri uri, CancellationToken token)
+    {
+        for (int attempt=1; ; attempt++)
+        {
+            try
+            {
+                var response=await Client.GetAsync(uri,uri.Host=="api.github.com"
+                    ? HttpCompletionOption.ResponseContentRead : HttpCompletionOption.ResponseHeadersRead,token);
+                if (response.IsSuccessStatusCode) return response;
+                using (response) response.EnsureSuccessStatusCode();
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested)
+            {
+                Diagnostics.Write($"update {stage} attempt={attempt}",ex);
+                if (attempt>=2 || !Transient(ex)) throw;
+                await Task.Delay(1500,token);
+            }
+        }
+    }
+
     internal static async Task<ReleaseUpdate?> CheckAsync(CancellationToken token)
     {
-        using var response = await Client.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest", token);
+        using var response = await GetAsync("버전 확인",new Uri($"https://api.github.com/repos/{Repo}/releases/latest"), token);
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
         var release = json.RootElement;
@@ -93,11 +122,13 @@ internal sealed record ReleaseUpdate(Version Version, Uri Url, string Digest, lo
         bool handedOff = false;
         try
         {
-            using var response = await Client.GetAsync(Url, HttpCompletionOption.ResponseHeadersRead, token);
+            using var response = await GetAsync("파일 다운로드",Url,token);
             response.EnsureSuccessStatusCode();
             await using (var file = new FileStream(staged, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, true))
             {
-                await response.Content.CopyToAsync(file, token);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromMinutes(5));
+                await response.Content.CopyToAsync(file, timeout.Token);
                 file.Position = 0;
                 if (file.Length != Size || !Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(Digest, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("다운로드 파일 검증에 실패했습니다.");
