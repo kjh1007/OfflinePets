@@ -109,7 +109,13 @@ public sealed class PetPackage
         Id = packageId ?? library.Id;
         DisplayName = library.Name;
         Version = 1;
-        Preview = library.Actions["neutral"].First().Frames()[0];
+        foreach (var clip in library.Actions["neutral"])
+        {
+            try { Preview = clip.Frames()[0]; return; }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            { Diagnostics.Write($"preview pet={Id} clip={clip.Id}",ex); }
+        }
+        throw new InvalidDataException("사용 가능한 대기 동작이 없습니다.");
     }
     public static PetPackage BuiltIn(string id = "retriever") => new(new SpriteLibrary(id));
     internal static PetPackage LegacySample()

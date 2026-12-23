@@ -35,8 +35,8 @@ internal sealed class PetManager : IDisposable
         _world.RefreshMonitors();_world.Scan(settings.WindowPlatforms);
         foreach(var config in settings.Pets.ToArray())
         {
-            try { Spawn(config); }
-            catch(Exception ex){settings.Pets.Remove(config);System.Diagnostics.Trace.TraceWarning("Pet startup: "+ex.Message);StartupWarnings.Add(config.Name+": "+ex.Message);}
+            try { Spawn(config, true); }
+            catch(Exception ex){Diagnostics.Write($"startup pet={config.PackageId}",ex);StartupWarnings.Add(config.Name+": "+ex.Message);}
         }
         SystemEvents.DisplaySettingsChanged+=DisplayChanged;
         _layerTimer.Tick+=RefreshLayers;
@@ -53,9 +53,16 @@ internal sealed class PetManager : IDisposable
         if(pack.Id!=id)throw new InvalidDataException("패키지 ID가 폴더와 일치하지 않습니다.");
         _cache.Add(id,pack);return pack;
     }
-    private void Spawn(PetConfig config)
+    private void Spawn(PetConfig config, bool restoring=false)
     {
-        var pack=Acquire(config.PackageId);
+        PetPackage pack;
+        try { pack=Acquire(config.PackageId); }
+        catch(Exception ex) when(restoring && config.PackageId is not ("retriever" or "maltese") && ex is not OutOfMemoryException)
+        {
+            Diagnostics.Write($"restore pet={config.PackageId}",ex);
+            StartupWarnings.Add(config.Name+": 원본 패키지를 읽지 못해 이번 실행에만 기본 펫을 표시합니다. "+ex.Message);
+            pack=Acquire("retriever");
+        }
         PetInstance? pet=null;
         try
         {
@@ -75,13 +82,13 @@ internal sealed class PetManager : IDisposable
     }
     public void Add(string id)
     {
-        if(_pets.Count>=SettingsModel.MaxPets)throw new InvalidOperationException($"최대 {SettingsModel.MaxPets}마리까지 추가할 수 있습니다.");
+        if(Settings.Pets.Count>=SettingsModel.MaxPets)throw new InvalidOperationException($"최대 {SettingsModel.MaxPets}마리까지 추가할 수 있습니다.");
         var pack=Acquire(id);var cfg=new PetConfig{PackageId=id,Name=id=="retriever"?"리트리버":pack.DisplayName};
         Spawn(cfg);Settings.Pets.Add(cfg);Save();Wake();Changed?.Invoke();
     }
     public void Import(string file)
     {
-        if(_pets.Count>=SettingsModel.MaxPets)throw new InvalidOperationException("펫을 먼저 한 마리 제거하세요.");
+        if(Settings.Pets.Count>=SettingsModel.MaxPets)throw new InvalidOperationException("펫을 먼저 한 마리 제거하세요.");
         var pack=PetPackage.Import(file);_cache[pack.Id]=pack;Add(pack.Id);
     }
     public void Remove(PetInstance pet)
@@ -152,7 +159,7 @@ internal sealed class PetManager : IDisposable
         Item("아래로 내려가기",()=>{pet.DropThrough(Clock.Now);Wake();},!pet.Config.Paused);
         menu.Items.Add(new Separator());
         Item(pet.Config.Paused?"다시 움직이기":"잠시 멈추기",()=>TogglePause(pet));
-        Item("같은 펫 한 마리 추가",()=>Safe(()=>Add(pet.Config.PackageId)),_pets.Count<SettingsModel.MaxPets);
+        Item("같은 펫 한 마리 추가",()=>Safe(()=>Add(pet.Config.PackageId)),Settings.Pets.Count<SettingsModel.MaxPets);
         Item("이 펫 제거",()=>Remove(pet));
         Item("펫 관리",()=>((App)Application.Current).ShowManager());
         menu.Closed+=(_,_)=>{if(ReferenceEquals(pet.Window.ContextMenu,menu))pet.Window.ContextMenu=null;};

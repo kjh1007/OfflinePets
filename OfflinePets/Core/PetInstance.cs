@@ -70,7 +70,7 @@ internal sealed class PetInstance
         if(!CanScheduleAlert)return false;
         var lib=Package.Library;
         SpriteClip? jump=due.Alert.Strength==AlertStrength.Normal?null:lib?.Actions["jump"].FirstOrDefault();
-        var frames=jump?.Frames();
+        var frames=jump?.FramesOrIdle(Package.Preview);
         bool move=due.Alert.Strength!=AlertStrength.Normal;
         int size=move?Math.Clamp((int)Math.Round(Config.Size*(due.Alert.Strength==AlertStrength.Emphasis?1.5:2.5)),96,360):Config.Size;
         double scale=W/Config.Size, aspect=Package.Aspect;
@@ -156,7 +156,7 @@ internal sealed class PetInstance
         if(_alertMotion is not { } a || _alertReturn!=null)return;
         if(a.Travel==0){EndScheduleAlert();return;}
         var fall=Package.Library?.Actions["fall"].FirstOrDefault(c=>c.AirborneLoopStartMs.HasValue);
-        var frames=fall?.Frames();
+        var frames=fall?.FramesOrIdle(Package.Preview);
         double dx=a.X+a.W/2-X-W/2,dy=a.Y-Y;
         double top=Math.Min(a.Area.Top,_world.Monitor(a.X+a.W/2,a.Y+a.H/2).Work.Top);
         double clearance=Math.Pow(Math.Sqrt(Math.Max(0,Y-top))+Math.Sqrt(Math.Max(0,a.Y-top)),2)/4;
@@ -381,7 +381,7 @@ internal sealed class PetInstance
     private void StartClip(SpriteClip clip, double now)
     {
         _clip = clip;
-        _clipFrames = clip.Frames();
+        _clipFrames = clip.FramesOrIdle(Package.Preview);
         _poseStart = now;
     }
     internal static double ActionDuration(SpriteClip clip) => clip.Action == "work"

@@ -30,6 +30,7 @@ public partial class App : Application
         _icon=next;
         _windowIcon=frame;
         if (_window!=null) _window.Icon=frame;
+        if (_scheduleWindow!=null) _scheduleWindow.Icon=frame;
     }
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -46,6 +47,7 @@ public partial class App : Application
             if(!_ownsMutex){MessageBox.Show("OfflinePets가 이미 실행 중입니다. 시스템 트레이를 확인하세요.","OfflinePets");Shutdown();return;}
             var settings=Settings.Load(out var warning);_manager=new PetManager(settings);
             CreateTray();
+            LoginStartup.CheckTarget();
             _schedules=new ScheduleManager(_manager,(title,text)=>_tray?.ShowBalloonTip(5000,title,text,Forms.ToolTipIcon.Info));
             if(_schedules.Warning!=null)MessageBox.Show(_schedules.Warning,"OfflinePets");
             if(warning!=null)MessageBox.Show(warning,"OfflinePets");
@@ -66,16 +68,28 @@ public partial class App : Application
         _tray=new Forms.NotifyIcon{Icon=_icon,Text="OfflinePets · 더블클릭으로 펫 관리",ContextMenuStrip=menu,Visible=true};
         _tray.DoubleClick+=(_,_)=>Dispatcher.Invoke(ShowManager);
     }
+    private void ShowWithIcon(Window window)
+    {
+        // Reapply once the shell has created the taskbar button for this HWND.
+        window.ContentRendered += Refresh;
+        window.Show();
+        void Refresh(object? sender, EventArgs args)
+        {
+            window.ContentRendered -= Refresh;
+            window.Icon = null;
+            window.Icon = _windowIcon;
+        }
+    }
     internal void ShowManager()
     {
         if(_manager==null)return;
-        if(_window==null){_window=new ManagerWindow(_manager){Icon=_windowIcon};_window.Closed+=(_,_)=>_window=null;_window.Show();}
+        if(_window==null){_window=new ManagerWindow(_manager){Icon=_windowIcon};_window.Closed+=(_,_)=>_window=null;ShowWithIcon(_window);}
         else{if(_window.WindowState==WindowState.Minimized)_window.WindowState=WindowState.Normal;_window.Activate();}
     }
     internal void ShowSchedules()
     {
         if(_schedules==null || _manager==null)return;
-        if(_scheduleWindow==null){_scheduleWindow=new ScheduleWindow(_schedules,_manager){Icon=_windowIcon};_scheduleWindow.Closed+=(_,_)=>_scheduleWindow=null;_scheduleWindow.Show();}
+        if(_scheduleWindow==null){_scheduleWindow=new ScheduleWindow(_schedules,_manager){Icon=_windowIcon};_scheduleWindow.Closed+=(_,_)=>_scheduleWindow=null;ShowWithIcon(_scheduleWindow);}
         else{if(_scheduleWindow.WindowState==WindowState.Minimized)_scheduleWindow.WindowState=WindowState.Normal;_scheduleWindow.Activate();}
     }
     protected override void OnExit(ExitEventArgs e)

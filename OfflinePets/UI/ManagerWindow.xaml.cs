@@ -14,6 +14,7 @@ public partial class ManagerWindow : Window
     private readonly System.Threading.CancellationTokenSource _closed = new();
     private async void CheckUpdate(object sender,RoutedEventArgs e)
     {
+        string stage = "버전 확인";
         UpdateButton.IsEnabled = false;
         UpdateButton.Content = "확인 중…";
         try
@@ -25,12 +26,24 @@ public partial class ManagerWindow : Window
             string history=await update.ReadRemoteHistoryAsync(_closed.Token);
             if(_closed.IsCancellationRequested)return;
             if(new UpdateHistoryWindow(this,history,update.Version).ShowDialog()!=true)return;
+            stage = "다운로드 및 검증";
             UpdateButton.Content = "다운로드 중…";
             await update.InstallAsync(_closed.Token);
             Application.Current.Shutdown();
         }
         catch (Exception ex) when (!_closed.IsCancellationRequested)
-        { MessageBox.Show(this,ex.Message,"업데이트 실패",MessageBoxButton.OK,MessageBoxImage.Warning); }
+        {
+            Diagnostics.Write("update "+stage,ex);
+            UpdateButton.Content = "업데이트 확인";
+            UpdateButton.IsEnabled = true;
+            string reason = ex is System.Net.Http.HttpRequestException { HttpRequestError: System.Net.Http.HttpRequestError.SecureConnectionError }
+                ? "보안 연결에 실패했습니다. 네트워크와 인증서 설정을 확인해 주세요."
+                : ex.GetBaseException().Message;
+            if (MessageBox.Show(this,$"{stage} 실패\n{reason}\n\nGitHub에서 직접 다운로드하시겠습니까?",
+                "업데이트 실패",MessageBoxButton.YesNo,MessageBoxImage.Warning)==MessageBoxResult.Yes)
+                PetManager.Safe(()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    "https://github.com/kjh1007/OfflinePets/releases/latest"){UseShellExecute=true}));
+        }
         catch (Exception) when (_closed.IsCancellationRequested) { }
         finally { UpdateButton.Content = "업데이트 확인"; UpdateButton.IsEnabled = true; }
     }
@@ -94,7 +107,9 @@ public partial class ManagerWindow : Window
             string path=LoginStartup.ShortcutPath;
             try
             {
-                LoginStartup.Apply(LoginCheck.IsChecked==true,path,Environment.ProcessPath!);
+                bool enabled=LoginCheck.IsChecked==true;
+                if (enabled!=System.IO.File.Exists(path))
+                    LoginStartup.Apply(enabled,path,Environment.ProcessPath!);
             }
             finally { LoginCheck.IsChecked=System.IO.File.Exists(path); }
         });

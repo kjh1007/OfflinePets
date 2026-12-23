@@ -202,6 +202,22 @@ internal static class SelfTest
         void Check(bool condition,string name){if(!condition)throw new InvalidOperationException("FAIL: "+name);results.Add("PASS: "+name);}
         ScheduleTests(Check);
         ManagementThemeTests(Check);
+        Check(LoginStartup.SamePath(@"C:\Pets\..\Pets\App.exe",@"c:\pets\app.exe"),"Startup path normalization");
+        Check(!LoginStartup.SamePath(@"C:\Old\App.exe",@"C:\New\App.exe"),"Distinct startup paths");
+        Check(ReleaseUpdate.Transient(new System.Net.Http.HttpRequestException(System.Net.Http.HttpRequestError.ConnectionError)),
+            "Retry transient connection failures");
+        Check(!ReleaseUpdate.Transient(new System.Net.Http.HttpRequestException(System.Net.Http.HttpRequestError.SecureConnectionError))
+            && !ReleaseUpdate.Transient(new System.IO.InvalidDataException()),"Reject TLS and digest retries");
+        string scratch = System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        string shortcut = System.IO.Path.Combine(scratch,"test.lnk");
+        try
+        {
+            LoginStartup.Apply(true,shortcut,Environment.ProcessPath!);
+            Check(System.IO.File.Exists(shortcut),"Shortcut target and working directory verified");
+            LoginStartup.Apply(false,shortcut,Environment.ProcessPath!);
+            Check(!System.IO.File.Exists(shortcut),"Remove test shortcut");
+        }
+        finally { if(System.IO.Directory.Exists(scratch)) System.IO.Directory.Delete(scratch,true); }
         Check(ReleaseUpdate.ReadLocalHistory().Contains("## v"+ReleaseUpdate.Current.ToString(3)+" —"),"Embedded changelog includes installed version");
         foreach(var strength in Enum.GetValues<AlertStrength>())
         {
@@ -275,6 +291,16 @@ internal static class SelfTest
             {
                 clips++;
                 var sheetFrames = clip.Frames();
+                if (id=="maltese" && clip.Id=="neutral3")
+                {
+                    Check(!System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory,"Assets","Clips",id,"neutral3.png")),
+                        "Maltese neutral3 works without extracted PNG");
+                    using var missingJson=System.Text.Json.JsonDocument.Parse("""{"id":"missing","sheet":"missing.png","action":"neutral","loopCount":0,"frameCount":2,"durationsMs":[100,100]}""");
+                    var missing=new SpriteClip(missingJson.RootElement,"Assets/Clips/maltese",360,360,2);
+                    var idle=missing.FramesOrIdle(full.Preview);
+                    Check(idle.Length==2 && idle[1]==full.Preview && ReferenceEquals(idle,missing.FramesOrIdle(full.Preview)),
+                        "Missing clip safely reuses idle for all frames");
+                }
                 int start = 0;
                 foreach (var end in clip.FrameEnds)
                 {
